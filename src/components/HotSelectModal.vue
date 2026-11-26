@@ -292,6 +292,19 @@ function addOne(c) {
         <!-- 候选表 -->
         <section class="hs-box hs-table-box">
           <table class="hs-table">
+            <colgroup>
+              <col style="width: 132px" />
+              <col style="width: 62px" />
+              <col style="width: 68px" />
+              <col />
+              <col style="width: 176px" />
+              <col style="width: 74px" />
+              <col style="width: 72px" />
+              <col style="width: 62px" />
+              <col style="width: 84px" />
+              <col style="width: 110px" />
+              <col style="width: 82px" />
+            </colgroup>
             <thead>
               <tr>
                 <th>代码 / 名称</th>
@@ -390,36 +403,49 @@ function addOne(c) {
 </template>
 
 <style scoped>
+/* 用项目浅色令牌（--card-bg / --fog / --border / --text-* / --red / --green）。
+   之前误用了 --panel-bg / --text-dim / --accent 这些不存在的变量，全部落到深色 fallback：
+   表头变黑条、按钮白底白字看不见。这里统一改回设计系统。 */
+
 .hs-container {
-  width: min(1180px, 94vw);
-  max-height: 90vh;
+  width: min(1240px, 96vw);
+  max-height: 92vh;
   display: flex;
   flex-direction: column;
 }
 .hs-subtitle {
   margin-left: 10px;
   font-size: 12px;
-  color: var(--text-dim, #8a94a6);
+  color: var(--text-muted);
 }
 .hs-container .modal-body {
   overflow-y: auto;
+  padding: 14px 16px 8px;
 }
+
+/* ── 分区卡片 ─────────────────────────────── */
 .hs-box {
-  border: 1px solid var(--border, #2a3140);
-  border-radius: 8px;
-  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  padding: 12px 14px;
   margin-bottom: 10px;
-  background: var(--panel-bg, rgba(255, 255, 255, 0.02));
 }
 .hs-box-title {
   margin: 0 0 6px;
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-dim, #8a94a6);
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
 }
 .hs-calibre {
   font-size: 12px;
   line-height: 1.7;
+  color: var(--text-secondary);
+}
+.hs-calibre li:first-child {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 .hs-list {
   margin: 0;
@@ -428,14 +454,20 @@ function addOne(c) {
   line-height: 1.7;
 }
 .hs-warn-list {
-  color: var(--warn, #e0a83a);
-  margin-top: 6px;
+  margin-top: 8px;
+  padding: 6px 10px 6px 24px;
+  border-radius: var(--radius-xs);
+  background: var(--warn-bg);
+  color: var(--warn-ink);
+  line-height: 1.6;
 }
+
+/* ── 阈值区 ───────────────────────────────── */
 .hs-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px 18px;
   align-items: center;
+  gap: 10px 18px;
 }
 .hs-control {
   display: flex;
@@ -443,24 +475,54 @@ function addOne(c) {
   gap: 4px;
   font-size: 12px;
   min-width: 180px;
+  color: var(--text-secondary);
+}
+.hs-control b {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 .hs-control input[type="range"] {
   width: 180px;
+  accent-color: var(--rust);
+  cursor: pointer;
 }
 .hs-switch {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  padding: 5px 10px;
   font-size: 12px;
-  padding: 4px 8px;
-  border: 1px solid var(--border, #2a3140);
-  border-radius: 6px;
+  color: var(--text-secondary);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
   cursor: pointer;
   user-select: none;
+  transition: var(--transition-fast);
+}
+.hs-switch:hover {
+  border-color: var(--dove);
+}
+.hs-switch input {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  border: 1px solid var(--dove);
+  border-radius: 3px;
+  background: var(--card-bg);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.hs-switch input:checked {
+  background: var(--rust);
+  border-color: var(--rust);
 }
 .hs-switch.on {
-  border-color: var(--accent, #4b8bf5);
-  color: var(--accent, #4b8bf5);
+  border-color: var(--rust);
+  background: var(--apricot-wash);
+  color: var(--rust);
+  font-weight: 600;
 }
 .hs-runbar {
   display: flex;
@@ -470,171 +532,271 @@ function addOne(c) {
 }
 .hs-hint {
   font-size: 12px;
+  color: var(--text-muted);
 }
 .hs-hint--warn {
-  color: var(--warn, #e0a83a);
+  color: var(--warn-ink);
 }
+
+/* ── 状态区 ───────────────────────────────── */
 .hs-status {
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   gap: 12px;
   margin: 0;
   font-size: 12px;
+  color: var(--text-primary);
+}
+.hs-status .hs-dim {
+  font-variant-numeric: tabular-nums;
 }
 .hs-dim {
-  color: var(--text-dim, #8a94a6);
+  color: var(--text-muted);
 }
 .hs-small {
   font-size: 11px;
 }
+/* 单元格里的副信息（「收盘」标记、资金占比）单独占一行，避免把数字列挤散 */
+.hs-table td .hs-small {
+  display: block;
+  margin-top: 1px;
+  font-variant-numeric: tabular-nums;
+}
 .hs-error {
   margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
   font-size: 12px;
-  color: var(--down, #e0563f);
+  line-height: 1.6;
 }
+
+/* ── 候选表 ───────────────────────────────── */
 .hs-table-box {
   padding: 0;
-  overflow-x: auto;
+  max-height: min(52vh, 560px);
+  overflow: auto;
 }
 .hs-table {
   width: 100%;
-  border-collapse: collapse;
+  min-width: 1000px;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
-.hs-table th,
-.hs-table td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border, #2a3140);
-  text-align: left;
-  vertical-align: top;
-}
-.hs-table th {
+.hs-table thead th {
   position: sticky;
   top: 0;
-  background: var(--panel-bg-solid, #171c25);
+  z-index: 2;
+  padding: 8px 10px;
+  text-align: left;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   white-space: nowrap;
-  z-index: 1;
+  color: var(--text-muted);
+  background: var(--fog);
+  border-bottom: 1px solid var(--border);
+}
+.hs-table tbody td {
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border-light);
+}
+.hs-table tbody tr:last-child td {
+  border-bottom: none;
+}
+.hs-table tbody tr:hover td {
+  background: var(--hover-bg);
+}
+/* 热榜 / 选股分居中，价格类数字右对齐 */
+.hs-table th:nth-child(2),
+.hs-table td:nth-child(2),
+.hs-table th:nth-child(3),
+.hs-table td:nth-child(3) {
+  text-align: center;
+}
+.hs-table th:nth-child(n + 6):nth-child(-n + 10),
+.hs-table td:nth-child(n + 6):nth-child(-n + 10),
+.hs-table th:last-child,
+.hs-table td:last-child {
+  text-align: right;
 }
 .hs-empty-row td {
+  padding: 28px 10px;
   text-align: center;
-  padding: 24px 10px;
-  color: var(--text-dim, #8a94a6);
+  color: var(--text-muted);
 }
+
+/* ── 单元格内容 ───────────────────────────── */
 .hs-code {
-  background: none;
-  border: none;
   padding: 0;
-  color: var(--accent, #4b8bf5);
+  border: none;
+  background: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  color: var(--rust);
   cursor: pointer;
-  font-family: ui-monospace, monospace;
 }
 .hs-code:hover {
   text-decoration: underline;
 }
 .hs-name {
-  margin-left: 6px;
-  color: var(--text, #e6e9ef);
+  display: block;
+  margin-top: 2px;
+  color: var(--text-primary);
 }
 .hs-rank {
-  font-family: ui-monospace, monospace;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 .hs-rank-chg {
   display: block;
+  margin-top: 1px;
   font-size: 11px;
 }
-.hs-rank-chg.up,
 .up {
-  color: var(--up, #e0563f);
+  color: var(--red);
 }
-.hs-rank-chg.down,
 .down {
-  color: var(--down, #2fae6a);
+  color: var(--green);
 }
-.hs-rank-chg.flat,
 .flat {
-  color: var(--text-dim, #8a94a6);
+  color: var(--text-muted);
 }
 .hs-score {
+  display: inline-block;
+  min-width: 46px;
+  padding: 2px 6px;
+  border-radius: var(--radius-xs);
+  background: var(--fog);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
   font-weight: 700;
-  font-family: ui-monospace, monospace;
+  text-align: center;
 }
 .hs-score--high {
-  color: var(--up, #e0563f);
+  color: var(--red);
+  background: var(--red-bg);
 }
 .hs-score--mid {
-  color: var(--text, #e6e9ef);
+  color: var(--text-primary);
 }
 .hs-score--low {
-  color: var(--text-dim, #8a94a6);
+  color: var(--text-muted);
 }
 .hs-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  max-width: 260px;
+  gap: 3px 4px;
 }
 .hs-tag {
-  padding: 1px 6px;
+  padding: 0 5px;
   border-radius: 4px;
-  background: rgba(75, 139, 245, 0.12);
-  border: 1px solid rgba(75, 139, 245, 0.3);
-  font-size: 11px;
+  border: 1px solid var(--border-light);
+  background: var(--fog);
+  color: var(--text-primary);
+  font-size: 10.5px;
+  line-height: 1.6;
   white-space: nowrap;
 }
+/* 缺失因子：虚线框 + 弱化文字，一眼区别于「命中」 */
 .hs-tag--miss {
-  background: rgba(138, 148, 166, 0.1);
-  border-color: rgba(138, 148, 166, 0.28);
-  color: var(--text-dim, #8a94a6);
-}
-.hs-ops {
-  white-space: nowrap;
-}
-.hs-btn {
-  padding: 5px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border, #2a3140);
+  border-style: dashed;
+  border-color: var(--border);
   background: transparent;
-  color: var(--text, #e6e9ef);
+  color: var(--text-muted);
+}
+
+/* ── 按钮 ────────────────────────────────── */
+.hs-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: var(--card-bg);
+  color: var(--text-primary);
   font-size: 12px;
   cursor: pointer;
+  transition: var(--transition-fast);
+}
+.hs-btn:hover:not(:disabled) {
+  background: var(--hover-bg);
+}
+.hs-btn:active:not(:disabled) {
+  background: var(--active-bg);
+}
+.hs-btn--primary:active:not(:disabled) {
+  filter: brightness(0.82);
 }
 .hs-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 .hs-btn--primary {
-  border-color: var(--accent, #4b8bf5);
-  color: var(--accent, #4b8bf5);
+  border-color: var(--rust);
+  background: var(--rust);
+  color: var(--white);
+  font-weight: 600;
+}
+.hs-btn--primary:hover:not(:disabled) {
+  filter: brightness(0.9);
 }
 .hs-btn--danger {
-  border-color: var(--down, #e0563f);
-  color: var(--down, #e0563f);
+  border-color: var(--danger-ink);
+  background: var(--danger-bg);
+  color: var(--danger-ink);
 }
 .hs-btn--mini {
-  padding: 2px 8px;
+  padding: 3px 8px;
   font-size: 11px;
+  color: var(--rust);
+  border-color: var(--border);
 }
+.hs-btn--mini:hover:not(:disabled) {
+  background: var(--apricot-wash);
+}
+
+/* ── 落选明细 / 提示 ─────────────────────── */
 .hs-skipped summary {
-  cursor: pointer;
   font-size: 12px;
-  color: var(--text-dim, #8a94a6);
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+.hs-skipped .hs-list {
+  margin-top: 8px;
+  color: var(--text-secondary);
 }
 .hs-mono {
-  font-family: ui-monospace, monospace;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--text-primary);
 }
 .hs-toast {
+  display: inline-block;
   margin: 0 0 8px;
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: var(--apricot-wash);
+  color: var(--rust);
   font-size: 12px;
-  color: var(--accent, #4b8bf5);
 }
+
+/* ── 底栏 ────────────────────────────────── */
 .hs-footer {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border, #2a3140);
+  padding: 10px 16px;
+  background: var(--card-bg);
+  border-top: 1px solid var(--border);
 }
 .hs-footer-actions {
   display: flex;

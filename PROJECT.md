@@ -216,6 +216,8 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 
 **全局已生效（不要覆盖、不要 `outline: none`）**：`body { font-variant-numeric: tabular-nums }`（数字等宽防跳动）、`:focus-visible` 焦点环（键盘可达性）、`::selection`、6px 滚动条、`@media (prefers-reduced-motion: reduce)` 关闭全部动画。
 
+**变量名写错不会报错，只会静默失效**：组件样式引用 `:root` 里不存在的变量（如 `--panel-bg` / `--text-dim` / `--accent` / `--up` / `--down`）构建照样通过，`var()` 退化成透明或继承，表现为「表头整条黑掉、按钮白底白字看不清、涨跌不染色」。本项目只有浅色令牌，深色主题的旧变量名一律不存在；新增/改组件前先拿 `src/assets/main.css` 的 `:root` 逐个核对（`HotSelectModal.vue` 曾整段落在 fallback 上，2026-11 已改回令牌）。
+
 **工具栏按钮的分层范式（`MarketHeader.vue` 为参照实现）**：同屏多个同级入口不要做成 N 个同款描边胶囊——按语义分组，每组一个 `--fog` 底、`--radius-full` 圆角、`padding:2px`、`gap:1px` 的**分段控件**（组内按钮透明底、仅 hover 才出 `--card-bg`），组间用 1px×16px `--border` 竖分隔（`.tool-sep`）；全屏**只留一个强调色入口**（`--apricot-wash` 底 + `--rust` 字）与**一个描边主操作**，其余一律无边框。这样「按语义分组 / 强调 / 主操作 / 普通」四层视觉重量互不混淆。
 
 **滚动容器不得留 `padding-top`**：`position: sticky` 的表头贴的是滚动容器的 padding box，留 16px 上内边距会让滚过去的行内容从表头上方的缝隙里漏出来、甚至画到表头之上（模拟盘自选表出现过「首行与表头叠字」，实测唯一诱因就是它；`border-collapse: separate` 与提高 `z-index` 都无效）。间距改由容器首个子元素的 `margin-top` 提供。**交互约定**：所有可点元素必须有 `:hover` + `:active` 反馈；可点 `<div>` 必须补 `role="button"` + `tabindex="0"` + `@keydown.enter`（参考 `StockList.vue` 的自选行）；不得用 `display:none` 隐藏可聚焦控件（用 sr-only 保持可聚焦）。**输入类控件（input/select/textarea）的焦点态统一为「边框转 `--rust` + `box-shadow: var(--focus-glow)`」，其中 `--focus-glow` 是 `inset 0 0 0 2px` 的内嵌环（画在元素内部，`overflow:hidden` 的父容器裁不到）；全局 `:focus-visible` 也一律 `outline-offset: -2px`，禁止写正数外扩 outline**——父级 `overflow:hidden`/滚动容器会把外扩环裁成半截（历史 bug：搜索框点击后焦点环只亮一半）；按钮/行类元素才用外扩 `outline`，位于滚动容器内时改 `outline-offset: -2px` 内缩。**loading / 空 / 错误三态**统一：垂直居中 + `min-height` 防塌陷 + 13px 主文案 + 12px `--text-muted` 辅助。
