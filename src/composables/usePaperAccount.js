@@ -1105,6 +1105,8 @@ export function usePaperAccount() {
     refreshPrices,
     refreshNav,
     maybeRecordNav,
+    // 日 K（本地库优先、不足再走网络）：热榜选股复用同一口径，不要再写第二份拉取逻辑
+    fetchBars,
     // 复盘
     review,
     overnight,
