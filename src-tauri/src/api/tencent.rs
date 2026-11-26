@@ -93,12 +93,17 @@ pub async fn fetch_stock_quote(code: &str) -> Result<StockQuote, String> {
         code: code.to_string(),
         name, price, prev_close, open, volume, turnover, change, change_pct, high, low,
         turnover_rate, pe, amplitude,
+        // 港股不提供 A 股口径的流通/总市值与量比，置 0 由调用方判缺失
+        float_cap: 0.0,
+        total_cap: 0.0,
+        volume_ratio: 0.0,
     })
 }
 
 /// 解析 A 股行情字段（腾讯 qt.gtimg.cn 布局，~ 分隔）
 /// 字段: [1]名称 [3]价格 [4]昨收 [5]今开 [6]成交量(手) [31]涨跌额 [32]涨跌幅
-///       [33]最高 [34]最低 [37]成交额(万元) [38]换手率 [39]市盈率 [43]振幅 [46]市净率
+///       [33]最高 [34]最低 [37]成交额(万元) [38]换手率 [39]市盈率 [43]振幅 [44]流通市值(亿)
+///       [45]总市值(亿) [46]市净率 [49]量比
 fn parse_a_quote_fields(code: &str, fields: &[String]) -> StockQuote {
     let get = |i: usize| fields.get(i).unwrap_or(&"0".to_string()).parse::<f64>().unwrap_or(0.0);
     StockQuote {
@@ -116,6 +121,9 @@ fn parse_a_quote_fields(code: &str, fields: &[String]) -> StockQuote {
         turnover_rate: get(38),
         pe: get(39),
         amplitude: get(43),
+        float_cap: get(44),
+        total_cap: get(45),
+        volume_ratio: get(49),
     }
 }
 
@@ -725,7 +733,7 @@ mod tests {
     use super::*;
 
     fn fake_fields() -> Vec<String> {
-        let mut fields = vec!["0".to_string(); 47];
+        let mut fields = vec!["0".to_string(); 50];
         fields[1] = "贵州茅台".to_string();
         fields[2] = "600519".to_string();
         fields[3] = "1700.00".to_string();
@@ -740,6 +748,9 @@ mod tests {
         fields[38] = "0.10".to_string();
         fields[39] = "30.50".to_string();
         fields[43] = "1.49".to_string();
+        fields[44] = "1800.00".to_string();
+        fields[45] = "2100.00".to_string();
+        fields[49] = "1.65".to_string();
         fields
     }
 
@@ -759,6 +770,9 @@ mod tests {
         assert_eq!(q.turnover_rate, 0.10);
         assert_eq!(q.pe, 30.50);
         assert_eq!(q.amplitude, 1.49);
+        assert_eq!(q.float_cap, 1800.0);
+        assert_eq!(q.total_cap, 2100.0);
+        assert_eq!(q.volume_ratio, 1.65);
     }
 
     #[test]
@@ -826,6 +840,9 @@ mod tests {
             turnover_rate: 0.0,
             pe: 0.0,
             amplitude: 0.0,
+            float_cap: 0.0,
+            total_cap: 0.0,
+            volume_ratio: 0.0,
         };
         let slots = vec![Some(quote("600519")), None, Some(quote("00700"))];
         let out = collect_in_request_order(slots);

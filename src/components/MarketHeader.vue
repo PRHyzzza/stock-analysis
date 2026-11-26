@@ -21,7 +21,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-positions", "open-portfolio", "open-signal-history", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai"]);
+defineEmits(["refresh", "open-positions", "open-portfolio", "open-signal-history", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai", "open-hot-select"]);
 </script>
 
 <template>
@@ -105,6 +105,15 @@ defineEmits(["refresh", "open-positions", "open-portfolio", "open-signal-history
             <path d="M4.5 6.5h4M6.5 4.5v4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
           </svg>
           <span class="label">选股</span>
+        </button>
+        <button class="tool-btn" aria-label="热榜选股" title="热榜选股（热榜 × 技术 × 资金，只产候选）" @click="$emit('open-hot-select')">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 13h12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+            <rect x="3" y="8" width="2.4" height="5" rx="0.6" stroke="currentColor" stroke-width="1.2"/>
+            <rect x="6.8" y="5" width="2.4" height="8" rx="0.6" stroke="currentColor" stroke-width="1.2"/>
+            <rect x="10.6" y="2.5" width="2.4" height="10.5" rx="0.6" stroke="currentColor" stroke-width="1.2"/>
+          </svg>
+          <span class="label">热榜</span>
         </button>
         <button class="tool-btn" aria-label="用户画像" title="用户画像（风格与偏好）" @click="$emit('open-profile')">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

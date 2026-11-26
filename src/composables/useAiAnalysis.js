@@ -2,7 +2,7 @@ import { ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getMergedTools, getMergedToolImpl, getToolImpl } from "../skills/index.js";
 import { PICKS_MARKER } from "../skills/StockPicks.js";
-import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached } from "./aiContext.js";
+import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached, HOT_SELECT_NOTE } from "./aiContext.js";
 import { callLlmStream } from "./llmClient.js";
 import { useUserProfileSingleton } from "./useUserProfile.js";
 import { useSettings } from "./useSettings.js";
@@ -140,7 +140,7 @@ function buildGlobalSystemPrompt(userProfile, currentStock = null, contextData =
 
 ## 可用工具
 你拥有以下工具可以调用：
-${skillsPrompt}
+${skillsPrompt}${HOT_SELECT_NOTE}
 
 ## 联网搜索${webSearchEnabled ? `
 联网搜索已开启，但不是每次回答都要搜索：需要政策/公告/新闻等时效信息、用户明确要求查最新、或个股异动需要外部原因时才搜索；概念解释、交易规则等通用知识直接回答。需要搜索时先拆实词关键词（如「600519 一季报」），再叠加本地工具数据，回答标注来源；搜不到就明确告知，不要编造新闻内容。` : `

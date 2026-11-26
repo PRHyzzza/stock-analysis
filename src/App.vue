@@ -18,6 +18,7 @@ import BacktestModal from "./components/BacktestModal.vue";
 import PositionModal from "./components/PositionModal.vue";
 import PortfolioModal from "./components/PortfolioModal.vue";
 import PaperTradingModal from "./components/PaperTradingModal.vue";
+import HotSelectModal from "./components/HotSelectModal.vue";
 import SignalHistoryModal from "./components/SignalHistoryModal.vue";
 import ProfileModal from "./components/ProfileModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
@@ -180,6 +181,10 @@ function closePortfolioModal() { showPortfolioModal.value = false; }
 const showPaperModal = ref(false);
 function openPaperModal() { showPaperModal.value = true; }
 function closePaperModal() { showPaperModal.value = false; }
+
+const showHotSelectModal = ref(false);
+function openHotSelectModal() { showHotSelectModal.value = true; }
+function closeHotSelectModal() { showHotSelectModal.value = false; }
 // 模拟盘账户是单例（§7.12）；这里取池与持仓用于「点标的→切详情」时取中文名
 const paperAccount = usePaperAccount();
 const { pool: paperPool, addToPool: paperAddToPool, removeFromPool: paperRemoveFromPool } = paperAccount;
@@ -230,6 +235,14 @@ function handlePortfolioOpenDetail(code) {
     open: 0, high: 0, low: 0, prevClose: 0,
     volume: 0, turnover: 0, turnoverRate: 0, pe: 0, amplitude: 0,
   });
+}
+
+/** 热榜选股候选 → 详情（复用模拟盘的跳转：先关面板再 selectStock） */
+function handleHotSelectOpenDetail(code) {
+  const c = String(code || "").replace(/\.(SH|SZ|BJ)$/i, "");
+  if (!c) return;
+  closeHotSelectModal();
+  handlePaperOpenDetail(c);
 }
 
 function handlePaperOpenDetail(code) {
@@ -751,6 +764,7 @@ onUnmounted(() => {
       @open-settings="openSettingsModal"
       @open-global-ai="openGlobalAiModal"
       @open-iwencai="openIwencaiWindow"
+      @open-hot-select="openHotSelectModal"
     />
 
     <!-- 主体区域: 左-列表 | 右-详情 -->
@@ -887,6 +901,13 @@ onUnmounted(() => {
       :show="showPortfolioModal"
       @close="closePortfolioModal"
       @open-detail="handlePortfolioOpenDetail"
+    />
+
+    <!-- 热榜选股弹窗（候选生成，不自动下单） -->
+    <HotSelectModal
+      :show="showHotSelectModal"
+      @close="closeHotSelectModal"
+      @open-detail="handleHotSelectOpenDetail"
     />
 
     <!-- 模拟盘弹窗（手动交易） -->

@@ -4,6 +4,7 @@
  */
 import systemPromptTemplate from "../prompts/system-prompt.md?raw";
 import { getMergedSystemPrompt } from "../skills/index.js";
+import { HOT_SELECT_DISCLOSURE } from "../skills/HotSelect.js";
 import { DEFAULT_KLINE_PERIOD, getPeriodMeta, periodLabel } from "../utils/klinePeriod.js";
 
 /**
@@ -59,6 +60,18 @@ export function getSkillsPromptCached(webSearchEnabled) {
 
 /** 热榜注入上限：热榜接口可达上百只，全量注入会让 system prompt 涨到数万字符 */
 export const HOT_STOCK_LIMIT = 30;
+
+/**
+ * 热榜选股面板的边界说明（§7.38）：面板候选只存 localStorage，没有工具能读，
+ * 这里显式告诉模型「结果不在上下文」，避免它编造面板分数。
+ */
+export const HOT_SELECT_NOTE = `
+## 热榜选股面板（只产候选，结果不在你的上下文）
+
+- 顶部 \`[选股 热榜 画像]\` → 「热榜」可打开该面板；候选池 = 同花顺热榜前 N 只，按固定因子加权（默认门槛 60 分、最多 5 只），细节见下方「热榜选股面板」技能段与 PROJECT.md §7.38。
+- 候选只缓存在 localStorage \`stock-analysis-hot-select\`，**没有任何工具能读取**：不要编造面板分数；用户需要时请他贴代码，或你自己按同一口径用 \`get_hot_list\` + 行情/资金流工具复算并说明是复算结果。
+- ${HOT_SELECT_DISCLOSURE}
+`;
 
 /**
  * 计算移动平均线
@@ -273,7 +286,7 @@ ${preloadedData}
   const prompt = systemPromptTemplate
     .replace("{{BEIJING_TIME}}", beijingTime)
     .replace("{{PRELOAD_SECTION}}", preloadSection)
-    .replace("{{SKILL_PROMPTS}}", skillsPrompt)
+    .replace("{{SKILL_PROMPTS}}", skillsPrompt + HOT_SELECT_NOTE)
     .replace("{{SEARCH_POLICY}}", searchPolicy)
     .replace("{{USER_PROFILE}}", profileSection)
     .replace("{{MARKET_RULES}}", marketRules)

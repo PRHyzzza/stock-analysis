@@ -18,6 +18,9 @@ pub struct StockQuote {
     pub turnover_rate: f64, // 换手率
     pub pe: f64,           // 市盈率
     pub amplitude: f64,    // 振幅
+    pub float_cap: f64,    // 流通市值（亿元；A 股 [44]，港股不适用置 0）
+    pub total_cap: f64,    // 总市值（亿元；A 股 [45]，港股置 0）
+    pub volume_ratio: f64, // 量比（A 股 [49]；港股置 0）
 }
 
 /// 股票搜索结果
