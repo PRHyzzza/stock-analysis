@@ -432,11 +432,11 @@ export function usePaperAccount() {
       code: c,
       name: q.name || "",
       price: Number(q.price) || null,
-      prevClose: Number(q.prev_close) || null,
+      prevClose: Number(q.prevClose) || null,
       high: Number(q.high) || null,
       low: Number(q.low) || null,
       volume: Number.isFinite(Number(q.volume)) ? Number(q.volume) : null,
-      changePct: Number.isFinite(Number(q.change_pct)) ? Number(q.change_pct) : null,
+      changePct: Number.isFinite(Number(q.changePct)) ? Number(q.changePct) : null,
       loading: false,
       error: "",
     };
@@ -479,7 +479,7 @@ export function usePaperAccount() {
       const prevMap = {};
       for (const q of Array.isArray(list) ? list : []) {
         const px = Number(q?.price);
-        const prev = Number(q?.prev_close);
+        const prev = Number(q?.prevClose);
         if (q?.code && Number.isFinite(px) && px > 0) {
           map[q.code] = px;
           if (Number.isFinite(prev) && prev > 0) prevMap[q.code] = prev;
@@ -1040,7 +1040,7 @@ export function usePaperAccount() {
         side,
         code,
         name: q.name || req.name || "",
-        quote: { price: q.price, prevClose: q.prev_close, high: q.high, low: q.low, volume: q.volume },
+        quote: { price: q.price, prevClose: q.prevClose, high: q.high, low: q.low, volume: q.volume },
         shares: req.shares,
         date,
         session,
