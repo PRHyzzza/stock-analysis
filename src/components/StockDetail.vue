@@ -7,7 +7,6 @@ import DetailActionBar from "./DetailActionBar.vue";
 import DataFreshness from "./DataFreshness.vue";
 import { signChar, fmtNum, fmtSignedNum, fmtPctOrDash, trendClass } from "../utils/format";
 import { isDayPeriod } from "../utils/klinePeriod.js";
-import { recordSignalEvents } from "../utils/history.js";
 import { useT0Signals } from "../composables/useT0Signals.js";
 import { useMaAlerts } from "../composables/useMaAlerts.js";
 import { usePriceAlerts } from "../composables/usePriceAlerts.js";
@@ -106,12 +105,6 @@ watch(
       // （历史教训：一次未捕获异常会级联打崩整个渲染周期）
       try {
         await computeT0Signals(kline, intraday, stock, period);
-        // 只落"事件型"信号（日内量价陷阱 / 放量异动）：带时间锚点，后端按
-        // (code, 日期, 类型, 名称, 时间) 去重，重复计算不会产生重复行
-        if (stock?.code) {
-          recordSignalEvents(stock.code, "trap", t0Summary.value?.signals);
-          recordSignalEvents(stock.code, "volume", t0Summary.value?.raw?.volumeSignals);
-        }
       } catch (e) {
         console.error("计算 T+0/量价陷阱信号失败:", e);
       }

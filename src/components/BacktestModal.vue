@@ -156,7 +156,7 @@ const dbSummary = computed(() => {
   const s = stats.value;
   if (!s) return "";
   const size = s.sizeBytes > 0 ? ` (${(s.sizeBytes / 1024).toFixed(0)} KB)` : "";
-  return `本地 K 线 ${s.klineRows} 行 / ${s.klineCodes} 只，行情快照 ${s.quoteRows} 行，信号 ${s.signalRows} 条，提醒通知 ${s.alertRows} 次${size}`;
+  return `本地 K 线 ${s.klineRows} 行 / ${s.klineCodes} 只，行情快照 ${s.quoteRows} 行，提醒通知 ${s.alertRows} 次${size}`;
 });
 
 /** 提醒明细：累计触发次数 ≠ 当前挂着的提醒，单独一行说清楚 */

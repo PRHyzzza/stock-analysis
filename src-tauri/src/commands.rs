@@ -8,7 +8,7 @@ use crate::db;
 use crate::types::{
     AlertEventInput, AuctionOpportunities, DbStats, HotListData, IndustryData, IntradayData,
     KlineItem, LimitUpLadder, MarketIndex, MarketSentiment, MoneyFlow, MoneyFlowHistoryItem,
-    SearchResult, SectorStrength, SignalEventInput, StockQuote, UpdateInfo,
+    SearchResult, SectorStrength, StockQuote, UpdateInfo,
 };
 use std::fs;
 use tauri::Manager;
@@ -573,15 +573,6 @@ pub async fn get_iwencai_robot(
 // ──────────────────────────────────────────
 // 本地历史库（SQLite）
 // ──────────────────────────────────────────
-
-/// 落信号事件（前端信号计算完成后回传；同 code/日期/类型/名称/时间锚点 自动去重）
-#[tauri::command]
-pub async fn record_signal_events(events: Vec<SignalEventInput>) -> Result<usize, String> {
-    blocking("信号事件落库", move || {
-        db::record_signal_events(&events)
-    })
-    .await
-}
 
 /// 落提醒事件（通知成功发送后回传，不去重：同一提醒多次触发是有效信息）
 #[tauri::command]

@@ -226,25 +226,6 @@ pub struct SectorStrength {
     pub by_stock: Vec<StockSectors>,
 }
 
-/// 写入本地历史库的信号事件（前端 signals 计算完成后回传）
-#[derive(Debug, Serialize, Deserialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct SignalEventInput {
-    pub code: String,
-    #[serde(default)]
-    pub kind: String,   // trap / volume / ma / t0 等来源分类
-    #[serde(default)]
-    pub name: String,   // 信号名称（含 emoji 前缀，原样保留）
-    #[serde(default)]
-    pub time: String,   // 时间锚点，日 K 类信号可为空
-    #[serde(default)]
-    pub dir: String,    // bull / bear
-    #[serde(default)]
-    pub detail: String, // 说明文本
-    #[serde(default)]
-    pub price: f64,
-}
-
 /// 写入本地历史库的提醒事件（通知成功发送后回传）
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -275,12 +256,9 @@ pub struct DbStats {
     pub kline_first_date: String,
     pub kline_last_date: String,
     pub money_rows: i64,
-    pub signal_rows: i64,
     pub alert_rows: i64,
     pub watchlist_rows: i64,
     /// 各事件表的今日（UTC+8）条数，用于区分「累计」与「今天真的发生过」
-    #[serde(default)]
-    pub signal_rows_today: i64,
     #[serde(default)]
     pub alert_rows_today: i64,
     /// 提醒事件按（代码/日期/类型）去重后的条数；alert_event 不去重落库，仅按行数展示会夸大触发次数

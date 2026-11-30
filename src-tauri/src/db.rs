@@ -16,13 +16,13 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use rusqlite::{params, Connection};
 
 use crate::types::{
-    AlertEventInput, DbStats, KlineItem, MoneyFlow, MoneyFlowHistoryItem, SignalEventInput,
-    StockQuote,
+    AlertEventInput, DbStats, KlineItem, MoneyFlow, MoneyFlowHistoryItem, StockQuote,
 };
 
 const DB_FILENAME: &str = "stock-analysis.db";
 /// v2：为各表的 ts 列补索引（prune 的 `DELETE ... WHERE ts < ?` 走全表扫描）
-const SCHEMA_VERSION: i64 = 2;
+/// v3：删除 signal_event（「历史信号胜率」面板移除后该表已无读取方）
+const SCHEMA_VERSION: i64 = 3;
 /// 同一只股票的行情快照最小写入间隔（秒）
 const QUOTE_MIN_INTERVAL_SECS: i64 = 60;
 /// 行情快照保留天数
@@ -141,16 +141,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             PRIMARY KEY (code, date)
         );
 
-        CREATE TABLE IF NOT EXISTS signal_event (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts INTEGER NOT NULL, date TEXT NOT NULL, code TEXT NOT NULL,
-            kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
-            time TEXT NOT NULL DEFAULT '', dir TEXT NOT NULL DEFAULT '',
-            detail TEXT NOT NULL DEFAULT '', price REAL NOT NULL DEFAULT 0,
-            UNIQUE (code, date, kind, name, time)
-        );
-        CREATE INDEX IF NOT EXISTS idx_signal_event_code ON signal_event(code, date);
-
         CREATE TABLE IF NOT EXISTS alert_event (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             ts INTEGER NOT NULL, date TEXT NOT NULL, code TEXT NOT NULL,
@@ -169,9 +159,11 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         -- v2：清理任务按 ts 范围删除，主键 (code, ts) 与 (code, date) 索引都用不上 ts，
         -- 旧库升级到 v2 时在这里补建（CREATE INDEX IF NOT EXISTS 保证可重复执行）
         CREATE INDEX IF NOT EXISTS idx_quote_snapshot_ts ON quote_snapshot(ts);
-        CREATE INDEX IF NOT EXISTS idx_signal_event_ts ON signal_event(ts);
         CREATE INDEX IF NOT EXISTS idx_alert_event_ts ON alert_event(ts);
         CREATE INDEX IF NOT EXISTS idx_watchlist_change_ts ON watchlist_change(ts);
+
+        -- v3：signal_event 已废弃（历史信号胜率面板移除后无读取方），升级时连同其索引一并删除
+        DROP TABLE IF EXISTS signal_event;
         "#,
     )?;
 
@@ -183,7 +175,7 @@ fn prune(conn: &Connection) -> rusqlite::Result<()> {
     let quote_cutoff = now_secs() - QUOTE_RETENTION_DAYS * 86400;
     let event_cutoff = now_secs() - EVENT_RETENTION_DAYS * 86400;
     conn.execute("DELETE FROM quote_snapshot WHERE ts < ?1", params![quote_cutoff])?;
-    for table in ["signal_event", "alert_event", "watchlist_change"] {
+    for table in ["alert_event", "watchlist_change"] {
         conn.execute(&format!("DELETE FROM {table} WHERE ts < ?1"), params![event_cutoff])?;
     }
     Ok(())
@@ -376,42 +368,6 @@ pub fn record_money_flow_history(code: &str, items: &[MoneyFlowHistoryItem]) {
     });
 }
 
-/// 落信号事件：同 (code, 日期, 类型, 名称, 时间锚点) 只记一条（INSERT OR IGNORE）
-pub fn record_signal_events(events: &[SignalEventInput]) -> Result<usize, String> {
-    if events.is_empty() {
-        return Ok(0);
-    }
-    let now = now_secs();
-    fallible("信号事件", |conn| {
-        let tx = conn.unchecked_transaction()?;
-        let mut inserted = 0usize;
-        {
-            let mut stmt = tx.prepare(
-                "INSERT OR IGNORE INTO signal_event
-                 (ts, date, code, kind, name, time, dir, detail, price)
-                 VALUES (?1, date('now', '+8 hours'), ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            )?;
-            for event in events {
-                if event.code.is_empty() || event.name.is_empty() {
-                    continue;
-                }
-                inserted += stmt.execute(params![
-                    now,
-                    event.code,
-                    event.kind,
-                    event.name,
-                    event.time,
-                    event.dir,
-                    event.detail,
-                    event.price,
-                ])?;
-            }
-        }
-        tx.commit()?;
-        Ok(inserted)
-    })
-}
-
 /// 落提醒事件（每次通知成功记一条，不去重：同一提醒多次触发本身是有效信息）
 pub fn record_alert_events(events: &[AlertEventInput]) -> Result<usize, String> {
     if events.is_empty() {
@@ -518,11 +474,6 @@ pub fn stats() -> Result<DbStats, String> {
             kline_first_date: scalar_str(conn, "SELECT MIN(date) FROM kline")?,
             kline_last_date: scalar_str(conn, "SELECT MAX(date) FROM kline")?,
             money_rows: scalar_i64(conn, "SELECT COUNT(*) FROM money_flow")?,
-            signal_rows: scalar_i64(conn, "SELECT COUNT(*) FROM signal_event")?,
-            signal_rows_today: scalar_i64(
-                conn,
-                "SELECT COUNT(*) FROM signal_event WHERE date = date('now', '+8 hours')",
-            )?,
             alert_rows: scalar_i64(conn, "SELECT COUNT(*) FROM alert_event")?,
             alert_rows_today: scalar_i64(
                 conn,
@@ -566,7 +517,6 @@ mod tests {
 
         for index in [
             "idx_quote_snapshot_ts",
-            "idx_signal_event_ts",
             "idx_alert_event_ts",
             "idx_watchlist_change_ts",
         ] {
@@ -599,7 +549,6 @@ mod tests {
             "quote_snapshot",
             "kline",
             "money_flow",
-            "signal_event",
             "alert_event",
             "watchlist_change",
         ] {
@@ -612,6 +561,38 @@ mod tests {
                 .expect("查询表失败");
             assert_eq!(count, 1, "缺少表 {table}");
         }
+    }
+
+    #[test]
+    fn migrate_drops_signal_event() {
+        // v3 起 signal_event 已废弃：全新库不应创建它；旧库升级时 migrate 的
+        // `DROP TABLE IF EXISTS signal_event` 也应把它清掉（连带索引）。
+        let conn = mem_conn();
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'signal_event'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询表失败");
+        assert_eq!(exists, 0, "signal_event 不应存在");
+
+        // 模拟旧库：手工建回 signal_event，再跑一次迁移应删除它
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS signal_event (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL);",
+        )
+        .expect("重建旧表失败");
+        // 强制绕过「版本已是最新则早退」：把 user_version 退回 v2
+        conn.execute_batch("PRAGMA user_version = 2").expect("回退版本失败");
+        migrate(&conn).expect("迁移失败");
+        let exists_after: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'signal_event'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询表失败");
+        assert_eq!(exists_after, 0, "迁移后 signal_event 应被删除");
     }
 
     #[test]

@@ -129,7 +129,6 @@ pub fn run() {
             commands::get_iwencai_robot,
             commands::get_app_version,
             commands::check_for_update,
-            commands::record_signal_events,
             commands::record_alert_events,
             commands::record_watchlist_change,
             commands::get_kline_history,

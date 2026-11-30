@@ -139,7 +139,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `read/save_user_profile` / `web_search` / `web_fetch` / `get_fx_rate` | 本地 / 东财 / URL / Frankfurter | 画像 / 新闻搜索 / 正文抓取（SSRF 防护 §4.2）/ 汇率 |
 | `get_iwencai_robot` | 问财 | 选股（Cookie v + 浏览器头；page 忽略，perpage ≤100） |
 | `get_app_version` / `check_for_update` | 本地 / GitHub | 版本 / 更新（直连失败回退系统代理） |
-| `record_signal_events` / `record_alert_events` / `record_watchlist_change` | 本地库 | 前端上报信号 / 提醒触发 / 自选变更事件（去重键见 §4.4） |
+| `record_alert_events` / `record_watchlist_change` | 本地库 | 前端上报提醒触发 / 自选变更事件（均不去重，见 §4.4） |
 | `get_kline_history` / `get_db_stats` | 本地库 | 供回测读取日 K（升序，≤2000 根）/ 库概况（行数、只数、日期跨度、文件大小，另含各事件表今日条数与 `alertRowsDistinct`） |
 
 ### 4.2 数据源特征（quirk 唯一真源）
@@ -171,7 +171,7 @@ A 股:  600xxx/900xxx(沪B) → SH / sh | 其他 → SZ / sz
 ```rust
 static DB: OnceLock<Mutex<Connection>>   // 单连接 + WAL；**命令层一律经 spawn_blocking 使用**（见 §4.4 末条）
 init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prune()
-// user_version: v1 初始表 → v2 四张表补 ts 索引（IF NOT EXISTS，可幂等重入）
+// user_version: v1 初始表 → v2 四张表补 ts 索引（IF NOT EXISTS，可幂等重入）→ v3 删除废弃的 signal_event 表
 ```
 
 | 表 | 主键 / 去重 | 保留 |
@@ -179,16 +179,15 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 | `quote_snapshot` | (code, ts)，写入按 code **60s 节流** | 30 天 |
 | `kline` | (code, period, date)，整表 upsert | 全量（≤2000 根/次读取） |
 | `money_flow` | (code, date)（当日快照 + 历史行同表） | 全量 |
-| `signal_event` | UNIQUE (code, date, kind, name, time) | 180 天 |
 | `alert_event` / `watchlist_change` | 自增（不去重） | 180 天 |
 
-- 写入 API：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_signal_events` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `stats()`。
+- 写入 API：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `stats()`。
 - **旁路为准**（§7.18）：命令内的自动落库是 `void`（`silent()` 包一层，失败只 stderr）；`record_*_events` 三个命令返回 `Result`，但前端 `utils/history.js` 一律 `.catch(() => {})` 吞掉。全库不引 chrono，日期由 SQL `date('now','+8 hours')` 生成。
 - 事务写法：`conn.unchecked_transaction()` + 语句块 `{}` 包住 `prepare`，必须先于 `tx.commit()` 出作用域（否则借用冲突）。
 - 回测数据来源于 `kline` 表：K 线每次刷新都会整表 upsert，**本地历史随日常使用自然增厚**；`get_stock_kline` 远端只给 120 根（§4.2），故首次回测需点「同步更多历史」补齐。
 - **`money_flow` 写历史行用 `ON CONFLICT DO UPDATE`，不整行覆盖**：当日快照行可能已有 `main_pct`，旧实现的 `INSERT OR REPLACE` 会把 `main_pct` 硬编码成 0 覆盖掉它（历史行没有任何主力占比字段，覆盖即数据丢失）。
 - **DB / 文件 IO 一律 `spawn_blocking`**：rusqlite 是同步 API 且全库只有一个 `std::sync::Mutex<Connection>`，Tauri 的 `async_runtime` 是 multi-thread，在 async 命令体里直接跑会把工作线程堵死（`MutexGuard` 不能跨 `await`）。统一用 `commands.rs` 的 `blocking()` 把同步块包成 `spawn_blocking` 再 `.await`；画像 `read/save_user_profile` 的 `std::fs` 同理。**新增命令凡是碰 DB / 本地文件，必须先包 `blocking()`**。
-- **`stats()` 全是累计值，不是「当前生效的配置数」**：`signal_rows` / `alert_rows` / `watchlist_rows` 都是 `COUNT(*)`，且三表去重行为不同（`signal_event` 有 UNIQUE 约束，`alert_event` / `watchlist_change` 不去重）。`alert_event` 只在**通知成功发出后**由 `utils/notify.js` → `history.js::recordAlertEvent` 落一行，所以「提醒 N 次」表示历史上真的弹过 N 次 Windows 通知，与「当前挂着的提醒」无关；回测面板必须用「提醒通知 N 次（累计）」表述，另起一行给出今日条数、`alertRowsDistinct`（按 code/date/kind 去重）与最近日期，避免把累计触发次数误读成提醒配置数。
+- **`stats()` 全是累计值，不是「当前生效的配置数」**：`alert_rows` / `watchlist_rows` 都是 `COUNT(*)`，`alert_event` / `watchlist_change` 均不去重（`signal_event` 已随 v3 删除）。`alert_event` 只在**通知成功发出后**由 `utils/notify.js` → `history.js::recordAlertEvent` 落一行，所以「提醒 N 次」表示历史上真的弹过 N 次 Windows 通知，与「当前挂着的提醒」无关；回测面板必须用「提醒通知 N 次（累计）」表述，另起一行给出今日条数、`alertRowsDistinct`（按 code/date/kind 去重）与最近日期，避免把累计触发次数误读成提醒配置数。
 
 ## 5. 设计系统
 
@@ -258,14 +257,14 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
 17. **窗口不可见必降频**: 隐藏信号取双来源——`document.visibilitychange` + Rust `main-window-hidden`/`main-window-shown`（`lib.rs`；WebView2 的 `visibilityState` 不保证随窗口隐藏同步）；新增轮询定时器一律走 `utils/refreshInterval.js`（见 §7.29），不要再各自读可见性状态
 18. **本地历史库是旁路**: 自动落库失败绝不能影响行情返回或提醒发送（`db.rs` 只 eprintln；`record_*_events` 前端 `utils/history.js` 一律吞掉）；新增埋点写 `db.rs` + 命令转发
 19. **回测口径必须如实标注**: `useSignalBacktest` 只回测日线级规则（T+0/量价陷阱/量价信号依赖分时，无法用日 K 回测）；规则分三组共 19 条（超短线 9 / 趋势 8 / 量价 2，`RULES[].group` + `RULE_GROUPS`），持有期 1/3/5/10/20/30 个交易日。UI 与文档须声明「非重叠交易 + 固定持有期 + 不含日内信号 + 样本少于 10 笔仅供参考」，禁止无标注展示回测胜率。三条防误读口径：① `excess` = 规则平均收益 − `benchmark[N]`（同区间**不看信号**、逐日买入持有 N 日、且与规则一样从预热起点起算的平均收益），只有正数才说明跑赢无脑持有，面板必须同时给出基准数值，否则「超额」无从对照；② `winRateLower` 是胜率的 Wilson 95% 置信下界，**禁止只用裸胜率排序**（面板排序主键为超额，样本 <10 笔的行一律沉到末尾，3 笔全胜的下界只有 ~44%）；③ `avgMfe`/`avgMae`（平均浮盈/浮亏）只统计入场之后（`i+1 ~ i+hold`），禁止把信号日自身振幅算进持仓期波动。持有期越长非重叠笔数越少（上限 ≈ 回测根数 ÷ 持有期），20/30 日**必须允许如实显示「样本不足」**，不得为凑样本改成重叠交易。面板的**当前状态**区只显示这 19 条可回测规则，不得把无法回测的日内信号混入；`active` 只看末根 K 线（不作为持有期收益口径），且必须与历史统计区视觉上分开，避免把「现在成立」误读成有胜率支撑
-20. **同一信号不重复入库**: `signal_event` 以 `UNIQUE (code, date, kind, name, time)` 去重；前端另按 `(code, name, time)` 跨 kind 再去重一次（`utils/history.js` 的 `seenKeys`，按北京日切重置）——同一分钟的同名信号会被 volume / trap 两条链路各算一次，只靠后端 UNIQUE 会落两行。前端跳过缺 `name` 的信号——新增信号类型必须自带稳定 `name`。另外**方向字段必须能落库**：`dir` 取值顺序 `dir → type`（见 §7.27），新增信号类型若用别的字段名承载 bull/bear，必须同步改 `utils/history.js`，否则该信号永远算不出胜率且不会有任何报错
+20. **信号事件表已删除**: `signal_event` 表在 schema v3 删除（「历史信号胜率」面板移除后已无读取方）；`utils/history.js` 不再上报信号事件、后端 `record_signal_events` 命令与 `buildSignalEvents` 一并移除，信号仍实时计算并展示于分时/T+0 面板，只是不再落库。若将来恢复信号归档，需重新建表并重新引入方向白名单（原 §7.27 口径）
 21. **K线周期口径**: `klineData` 是全应用共享且可切周期的序列（`klinePeriod` ∈ m5/m15/m30/m60/day/week/month）——消费它的计算与提示词必须显式带上周期，标签与均线口径一律取自 `utils/klinePeriod.js`，禁止硬编码「日K / 5 日均线」；只吃日K的逻辑（T+0 趋势、MACD 背离）改走 `utils/klineCache.js` 的日K缓存，取不到就跳过并如实披露，不得拿周线均线冒充日线
 22. **筹码口径必须如实标注**: 筹码分布是「成交量按价格分布」的**估算**，不是真实持仓成本。换手率衰减只在**日K + 取到换手率**时启用（`useChipDistribution.chipOptionsFromQuote`，逐根留存系数 = 1 − 衰减系数×换手率，衰减系数默认 1，各根换手率由量比折算，无需流通股本）；未启用（分钟/周/月K、缺换手率、停牌无量）时必须说清「未做换手率衰减，老筹码占比偏高」，启用的还要标出所用最新换手率（`chipData.decayTurnoverRate`）——UI（`ChipDistribution.vue`）与 AI 注入（`aiContext.js`）都要按 `chipData.decayed` 取文案，禁止无标注展示筹码峰/获利比例
 23. **持仓行情写入必须走白名单**: `usePositions.updatePositionQuote` 禁止用 `{...pos, ...quote}` 展开合并——只能逐字段拷贝行情字段（`price/prevClose/change/changePct/high/low/open/turnoverRate/pe/amplitude/volume/turnover/quoteAt`）。理由：用户手填字段（`name`/`quantity`/`buyPrice`/阈值）一旦与行情对象同名字段碰撞就会被静默覆盖，且 `prevClose` 正是在此约定下才得以持久化——**没有 `prevClose` 就没有当日盈亏**。用户级字段改动一律走 `updatePositionFields`
 24. **当日盈亏不得用成本价替代缺失行情**: 当日盈亏 = Σ(现价 − 昨收) × 数量 × 汇率，缺 `prevClose` 的持仓必须计入 `dayProfit.missing` 且**不进涨跌家数**，其 `dayChangePct` 置 `null`（不得回退到成本价，否则会把「没有数据」伪装成「涨跌为 0」）；行业覆盖率不足时同样按 `coveragePct`/`unknownCount` 披露，禁止静默丢弃未覆盖持仓（原「持仓组合面板」已移除，本条作为通用原则保留）
 25. **提醒接线禁用空 catch 掩盖类型错误**: `App.vue` 中提醒调用普遍写成 `checkXxx(...).catch(() => {})`（§7.18 旁路容错），但这会把**接线层的 TypeError 一并吞掉**——曾有 `positionAlertCodes.value.includes`（该变量是普通数组，无 `.value`）导致止损止盈提醒整体失效且无任何报错。新增提醒接线后必须核对变量类型，并以「真实触发一次」验证链路，不能只依赖 `pnpm build` 通过
-26. **（已移除）历史信号胜率面板**: `SignalHistoryModal` / `useSignalHistory` 已删除，`get_signal_events` 命令与 `SignalEventRow` 一并移除；`signal_event` 仍由信号链路经 `utils/history.js` 旁路记录（保留 §7.20 去重、§7.27 方向白名单，以及「缺价信号不落库」：`buildSignalEvents` 直接丢弃 `price` 缺失/≤0 的信号，不用 `|| 0`）
-27. **落信号方向必须显式声明，只用白名单 + `type` 映射**: `utils/history.js` 的 `pickDir` 取值顺序为 `dir`（白名单 `up/bull/看涨/多` → `bull`，`down/bear/看跌/空` → `bear`，大小写不敏感）→ `type` 映射表（`{bull, bear}`）。**禁止再用「整句中文正则猜方向」**：trap 链路的 `action` 是一整句建议（如「追高风险极大，反弹均价受阻」），修复前被当作方向字段解析，`放量急拉⚠`/`放量急跌⚠` 等信号方向大量落成 `unknown` 而被静默排除胜率。生产方（`useT0Signals`）必须显式给 trap/warn/volumeSignals 补 `dir`；`useVolumeSignals` 只有 `type`（就是真实方向），故保留 `type` 回退。若将来新增的信号同时带 `type` 与非方向语义（如 `trapType`），必须改为**按 kind 区分**，不得继续依赖回退顺序
+26. **（已移除）历史信号胜率面板**: `SignalHistoryModal` / `useSignalHistory` 已删除，`get_signal_events` 命令、`SignalEventRow` 类型与 `signal_event` 表（schema v3 `DROP TABLE`）一并移除；信号事件自此不再落库（见 §7.20）
+27. **（已移除）落信号方向白名单**: 原 `utils/history.js::pickDir`（`dir` 白名单 + `type` 映射）随 `signal_event` 表删除一并移除；若将来恢复信号归档，必须恢复「方向显式声明、禁止用整句中文正则猜方向」的口径（trap 的 `action` 是整句建议，曾被误当方向导致信号落成 `unknown`）
 28. **市场/代码判定唯一入口（前端）**: 股票代码 → 市场只走 `utils/market.js` 的 `isHKCode` / `isBJCode` / `inferMarket` / `isACode`（5 位 → HK；43/82/83/87/88/92 → BJ；6/900 → SH；其余 SZ；自动剥离 `.SH/.SZ/.BJ/.HK` 后缀与 `sh/sz/bj/hk` 前缀）。禁止再手写 `/^\d{5}$/`、`startsWith("6")`、`market === 17 ? "SH" : "SZ"`（修复前有 6 份重复实现，北交所与港股被错标成 SZ）。同花顺的 17/33 只在热榜接口内映射，不进业务判定
 29. **轮询降频唯一入口**: 新增/修改 `setInterval` 一律走 `utils/refreshInterval.js`——`effectiveInterval(ms)` 取当前应使用间隔（窗口隐藏时 ×`HIDDEN_REFRESH_FACTOR`=4），`onIntervalModeChange(fn)` 在可见性变化时重建定时器（返回注销函数），`setWindowHidden()` 只由 `App.vue` 上报。禁止在组件里裸写间隔常量（修复前 `HotList` 60s 与 `MiniMode` 10s 无条件轮询，隐藏/盘外照常请求）
 30. **涨跌停幅度统一 `utils/limit.js`**: `getLimitPct(code)` / `getLimitThreshold(code)`——主板 ±10%、创业板(30)/科创板(68) ±20%、北交所 ±30%、港股 0（无涨跌停）。**ST/*ST 的涨跌幅限制与所属板块一致**（沪深主板 ST 同样是 ±10%，2026-07-06 新规已取代原 ±5%），因此本模块**只按代码判板块、不接收股票名称**；不要给 ST 单独加分支，也不要为了让 ST 走 ±5% 而把 `name` 传进来。规则来源同步维护在 `src/composables/aiContext.js` 的 `MARKET_RULES`（AI 提示词），两处口径必须一致
