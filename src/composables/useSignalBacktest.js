@@ -233,7 +233,9 @@ export const RULES = [
       if (!ind.limitPct) return false;
       const chg = dayChangePct(bars, i);
       if (chg == null) return false;
-      return chg >= ind.limitPct * 0.7;
+      // 「逼近但未封板」：封板日已归首板/连板规则，这里排除，
+      // 否则同一根 +10% 封板会同时被「逼近涨停」命中（与 hint「但未封板」矛盾）
+      return chg >= ind.limitPct * 0.7 && !isLimitUpBar(bars, i, ind.limitPct);
     },
   },
 

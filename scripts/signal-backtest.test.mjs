@@ -95,6 +95,18 @@ test("连板：昨日今日都封板才算二板", () => {
   assert.equal(ruleOf(res, "limit_up_second").signalCount, 1);
 });
 
+test("逼近涨停：+8% 未封板命中，+10% 封板不算（归首板/连板）", () => {
+  // +10% 且收盘贴住最高价 = 封板，应不计入「逼近涨停」
+  const sealed = mkBars(withWarmup([11, 11, 11, 11, 11]), { wick: 0 });
+  assert.equal(ruleOf(analyzeBars(sealed, "600519"), "near_limit_up").signalCount, 0);
+
+  // +8% 未封板 → 命中「逼近涨停」
+  const near = mkBars(withWarmup([11, 11, 11, 11, 11]), { wick: 0 });
+  near[60].close = 10.8;
+  near[60].high = 10.8;
+  assert.equal(ruleOf(analyzeBars(near, "600519"), "near_limit_up").signalCount, 1);
+});
+
 test("三连阴后首阳 / 阳包阴：超跌反抽形态可被识别", () => {
   const closes = withWarmup([9.9, 9.8, 9.7, 9.8, 9.8, 9.8]);
   const bars = mkBars(closes, { wick: 0 });
