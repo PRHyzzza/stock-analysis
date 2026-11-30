@@ -13,7 +13,7 @@ stock-analysis/
 ├── src/                        Vue 前端
 │   ├── App.vue                 入口：窗口/定时器/跨窗口联动
 │   ├── components/             布局/列表/详情/弹窗/迷你窗/标题栏 + settings/(5) + ai/(4)（子系统见 §3.3）
-│   ├── composables/            34 个（§3.1）
+│   ├── composables/            32 个（§3.1）
 │   ├── skills/                 11 skill / 17 工具（§3.2）
 │   ├── prompts/                system-prompt.md（AI 提示词模板，§3.4）
 │   └── utils/                  format（数值/涨跌色/千分位统一入口）/ market（市场与代码判定唯一入口 isHKCode·isBJCode·inferMarket）/ marketTime（交易日历+连续竞价时段+盘后固定价格交易 15:05-15:30，§7.35）/ limit（涨跌停按板块，ST 与所属板块一致、无需名称）/ refreshInterval（轮询降频唯一入口，§7.29）/ indicators（EMA 等指标统一预热口径）/ hkHolidays（港股公众假期表）/ notify / klineCache / klinePeriod（K线周期口径唯一真源）/ history（本地历史库落库）/ paperFees（模拟盘费用：佣金万2.5、最低5元、印花税卖出0.05%、过户费双向）/ paperRules（模拟盘交易规则：最小下单单位按板块、涨跌停价、可成交判定、连续竞价成交价=最新价±滑点、盘后固定收盘价）/ paperEngine（手动模拟盘引擎：下单预校验+即时成交+记账，费用/手数/T+1/涨跌停/停牌/净值/盘后固定价 session，FIFO 批次与平仓配对，账户 v1→v2 迁移，§7.35）/ paperReview（复盘统计：FIFO 归因按持有期·战法·参考分，隔夜缺口）/ fuyao（前端侧同花顺 Key 取值：`getFuyaoKey` / `withFuyaoKey`，命令需 Key 时统一从这里取，禁止各调用点自己读 localStorage） / scoreMath（打分体系共用 clamp/round1/分段插值/ATR，避免 paperScore 与 paperPatterns 各写一份）/ marketSentiment（短线情绪与题材：封板率/涨跌停/连板高度→0-100 情绪分 + 环境系数 0.90-1.10；个股所属板块最强涨幅→题材加成 0-8；通用概念黑名单，§7.35）/ paperScore（模拟盘选股打分：趋势/位置/动量/量能/MACD/RSI 六因子满分 100，因子用分段线性连续计分（动量优先用相对强度：传 `context.benchRet20Pct` 时按「20 日涨幅 − 基准同期涨幅」计分，缺省回退绝对涨幅）；另叠加追高（偏离 MA20 >8% 或 5 日涨幅 >5% 起扣，上限 16）·波动·放量滞涨·长上影风险扣分（合计 ≤30），K 线不足 60 根不打分，§7.35）/ paperPatterns（模拟盘战法识别：趋势跟随·一进二·突破缩量·低吸放量，日线可判、纯逻辑，命中 ≥2 个给共振加成，§7.35） / hotSelect（模拟盘自选第二套评分：热榜口径 13 因子加权上限 140，题材 0–8 先加、情绪 0.90–1.10 后乘，缺失因子不补 0，纯函数，§7.38） / eventSignals（短线事件：连板晋级率（分母只算有次日结果的样本）与竞价异动归组，§7.35）
@@ -25,7 +25,7 @@ stock-analysis/
 │   ├── .cargo/config.toml      USTC sparse 镜像（勿删）
 │   ├── capabilities/           default.json 窗口权限：main/mini/iwencai
 │   └── src/
-│       ├── commands.rs         31 个命令（§4.1）
+│       ├── commands.rs         30 个命令（§4.1）
 │       ├── db.rs               本地历史库（SQLite / rusqlite，§4.4）
 │       ├── types.rs / helpers.rs（代码转换 §4.3）
 │       └── api/                tencent / eastmoney / hotlist / calendar / llm / web / iwencai
@@ -42,7 +42,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 3. 前端模块
 
-### 3.1 Composables（34 个）
+### 3.1 Composables（32 个）
 
 **数据加载**（`useKlineData`/`useIntradayData`/`useStockSearch`/`useIndustryData` 用请求序号防竞态；`useMoneyFlow` 用选中态比对）：
 
@@ -55,11 +55,9 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useIndustryData` / `useMarketIndices` | 行业 / 指数 | `get_stock_industry` / `get_market_indices` |
 | `useAiAnalysis` | AI 对话：Agent 循环 10 轮上限、流式切股代际守卫、@代码引用、注入预计算指标 | `call_llm(_stream)` |
 | `usePositions` / `useUserProfile` | 持仓+盈亏（港股汇率换算）/ 画像读写 | `get_fx_rate` / `read_save_user_profile` |
-| `usePortfolio` | 组合面板聚合（**纯计算，不发请求**）：多币种折算、当日盈亏（只用 `prevClose`，缺则 `dayProfit.missing` 计数并置 `dayChangePct=null`，**绝不用成本价凑数**）、权重/HHI 集中度、行业分布（`ensureIndustries` 懒抓 + 缓存，失败只记录不抛）、资产类别拆分、加权 PE、止损止盈阈值判定（闭区间：恰好等于阈值同样触发）；行业未覆盖时按 `coveragePct`/`unknownCount` 如实披露 | 无（行业经注入的 `fetchIndustry` 回调走 `get_stock_industry`） |
 | `usePositionAlerts` | 持仓止损/止盈提醒（**单例**，§7.12）：每股票每日每类型一次、仅交易时段、跨日重置内部基线 | 无（复用 `notify.js`） |
 | `useIwencaiRobot` + `iwencaiClient` | 问财窗口 + 共享凭证模块（chameleon.js 生成 Cookie v、403 换 v、LRU 50 缓存，**缓存 key = 归一化问题 + perpage**——服务端忽略 page、perpage 决定行数，故不能只按问题缓存；窗口与 AI 工具共用） | `get_iwencai_robot` |
 | `useSignalBacktest` | 信号回测：读本地日 K 跑 19 条日线规则（超短线 9 / 趋势 8 / 量价 2）× 6 持有期（1/3/5/10/20/30 日，非重叠交易，口径见 §7.19），本地不足 60 根或手动同步时补拉远端一次并落库；纯函数 `analyzeBars(bars, code)` / `benchmarkFor` / `wilsonLower` 可单测；返回值含每条规则的**当前状态**（`active` / `barsAgo` / `lastHitDate`）、每持有期的 `byPeriod[hold]`（胜率 / Wilson 下界 / 平均收益 / `excess` 超额 / `avgMfe`·`avgMae` 浮盈浮亏 / 盈亏比 / 最大回撤）以及全局 `benchmark[hold]` 基准 | `get_kline_history` / `get_db_stats`（+ `get_stock_kline`） |
-| `useSignalHistory` | 历史信号胜率：读本地库 `signal_event`（**此前只写不读**）+ 逐只取日 K，按信号方向算 1/3/5/10/20/30 日持有期胜率 / 平均收益 / 盈亏比。纯函数 `inferDirection` / `forwardReturn` / `summarizeSamples` 可单测。与 `useSignalBacktest` 的区别和口径要求见 §7.26 | `get_signal_events` / `get_kline_history` |
 | `usePaperAccount` | 手动模拟盘账户（**单例**，§7.12）：现金/持仓/成交/净值 + 自选池。账户与自选存 localStorage（`stock-analysis-paper-account` / `-paper-pool`），**不落 SQLite、不进 AI 上下文**；下单前取实时行情（`get_stock_quote`）→ `previewOrder` 校验（资金/手数/涨跌停/T+1）→ `applyOrder` 即时成交 → `refreshNav` 记当日快照；持仓报价走 `get_stock_quotes_batch`，缺价标 `partial` 不写假点。旧 v1 账户由 `migrateAccount` 自动迁移（保留资金/持仓/成交/净值/池，丢弃 `pending`/`runs`）。参考打分走 `loadScore`（本地日 K 优先，不足 60 根不评分）；`maybeRecordNav()` 5 分钟节流补净值点（只记账不下单，盘外跳过）；`exportLedger`/`importLedger` 账本 JSON 备份（导入整份校验，不做部分导入）；`review`/`loadOvernightReview` 复盘 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history`（+ `get_stock_kline`） |
 
 
@@ -91,11 +89,9 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 - **持仓**: 30s 刷新盈亏，AI 对话注入；港股（5 位代码）按汇率换算
 - **画像**: md 存 `app_data_dir`；AI 后台增量更新（10min 节流 + 短消息跳过，写串行化）
 - **三套通知**（自选/均线/价格，共用 `utils/marketTime.js` + `notify.js` + `klineCache.js`）: 每股票每日每类型一次、仅交易时段、跨日重置快照防隔夜跳空误报；价格提醒支持突破/跌破目标价 + 放量条件，一次性/每日模式；均线/价格提醒为单例（§7.12）
-- **持仓组合面板**: `PortfolioModal.vue` + `usePortfolio.js` — 组合总览（市值/当日盈亏/累计盈亏、涨跌家数、加权 PE）、权重与集中度（HHI、前 N 大）、行业分布（覆盖不足时如实标注）、资产类别拆分（A 股/港股）；行内点「查看」跳个股。**当日盈亏只用昨收**，缺昨收的持仓计入 `missing` 且不进涨跌家数（§7.23）。行业标签懒抓且失败不影响面板其余部分（`get_stock_industry` 对非港股会整条命令失败，故必须容错）
 - **持仓止损/止盈提醒**: `usePositionAlerts.js` — 按持仓成本价算涨跌幅，触及阈值即发系统通知（闭区间）；每股票每日每类型一次、仅交易时段；权限被拒时不标记已通知，以便恢复后重试；单例（§7.12）
 - **资金流向可视化**: `MoneyFlowModal` — 当日 5 档快照 + 近 30 日主力净流入柱状图（东财 push2his，万元）
 - **本地历史库**: `db.rs`（rusqlite bundled，WAL，`app_data_dir/stock-analysis.db`）——落库全部走旁路（§7.18）；表结构 / 保留期 / 日期口径见 §4.4
-- **历史信号胜率面板**: `SignalHistoryModal.vue` + `useSignalHistory.js` — 消费此前只写不读的 `signal_event`：把**真实落库过的**信号与之后真实走出的日 K 对照，给 1/3/5/10/20/30 日持有期的胜率 / 平均收益 / 盈亏比，并按信号名与股票分组。**胜负按信号方向判定**（看涨信号涨了算胜、看跌信号跌了算胜），方向未知的不计入胜率并单独披露；缺价格 / 缺日 K / 持有期超出 K 线长度的样本一律排除并展示覆盖度。口径与标注要求见 §7.26
 - **信号回测面板**: `BacktestModal.vue` + `useSignalBacktest.js` — 19 条日线规则分三组（超短线：首板涨停、连板、跳空高开缺口、长下影锤子线、阳包阴反包、缩量回踩 MA5、5 日新高、三连阴后首阳、逼近涨停；趋势：MA5×MA10 / MA5×MA20 金叉、多头排列、MACD 金叉与零轴上金叉、KDJ 低位金叉、RSI 上穿 30、突破前 60 根最近阻力；量价：放量上涨、连续三日放量）× 6 持有期（1/3/5/10/20/30 日），非重叠交易统计胜率 / Wilson 95% 下界 / 平均收益 / 超额 / 浮盈浮亏 / 盈亏比 / 最大回撤；工具栏可按类别筛选并显示当前持有期的基准（不看信号、逐日买入持有 N 日）；样本 <10 笔标「样本不足」；顶部另有**当前状态**区（截至 `asOf` 末根 K 线，按「现在成立 / 近 10 日内出现过 / 当前不成立」分组，只含上述 19 条可回测规则），口径与标注要求见 §7.19
 - **模拟盘（手动交易）**: `PaperTradingModal.vue` + `usePaperAccount.js` + `utils/paperEngine.js` / `paperRules.js` / `paperFees.js` / `paperScore.js` / `paperPatterns.js` — 你在「总览」输入代码（或从持仓/自选点买卖）→ 连续竞价按**下单那一刻的最新价 ± 滑点**即时成交、盘后固定价格交易按**当日收盘价**（固定、无滑点）成交 → 记账（现金/持仓/成交/净值快照）。**没有自动选股、没有委托队列、没有定时任务、没有自动止盈止损**。校验：只在连续竞价（9:30-11:30 / 13:00-15:00）或盘后固定价格交易（15:05-15:30，2026-07-06 新规；沪深全部 A 股适用，北交所实施时间待通知、港股不适用）可下单、涨停不买跌停不卖、最小下单单位按板块、A 股 T+1（当日买入锁定）、全额费用（佣金万2.5 最低 5 元 + 印花税卖出 0.05% + 过户费双向 0.001%）。6 因子打分 + 风险扣分 + 5 战法识别（趋势跟随 / 一进二 / 突破缩量 / 低吸放量 / 一夜持股）保留为**参考信息**，不参与任何成交判定。另有：自选页按天批量打**两套分**（串行、当天缓存、可一键重算、可按任一评分排序）：①参考分 = 6 因子 − 风险扣分 + 战法共振 + 题材加成，最后乘市场情绪系数；②选股分 = 热榜口径 13 因子加权（上限 140，题材先加、情绪后乘，`utils/hotSelect.js`，§7.38）、市场情绪卡（封板率 / 涨停 / 跌停 / 最高连板 / 炸板率 + 涨停题材 Top6，§7.35 情绪口径）、自选勾选批量移出（表头全选/半选态、两段式确认、`removeFromPoolBatch` 一次持久化）、复盘页（FIFO 归因按持有期/战法/参考分 + 隔夜缺口）、账本 JSON 导出导入、持仓「今日盈亏」列、大额买入二次确认、按金额下单。账户与自选池是 localStorage 单例。引擎是纯函数（可单测），口径见 §7.35
 - **分时量价信号/陷阱**: `useTrapSignals`（诱多?/诱空? 疑似定性 + 强度分级）+ `useVolumeSignals`（前瞻预警⚠/突破破位/顶底背离）并入 T+0 链路；量能基准 i-30..i-11 滞后滚动中位数、同类型去重；**数据门槛 10 根**（早盘前瞻预警实时可用，突破/破位、背离由内部预热 i>=30/i>=15 控制）；细节见文件注释
@@ -125,7 +121,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 4. Rust 后端
 
-### 4.1 Tauri 命令（27 个）
+### 4.1 Tauri 命令（30 个）
 
 | 命令 | 数据源 | 说明 |
 |------|--------|------|
@@ -145,7 +141,6 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `get_app_version` / `check_for_update` | 本地 / GitHub | 版本 / 更新（直连失败回退系统代理） |
 | `record_signal_events` / `record_alert_events` / `record_watchlist_change` | 本地库 | 前端上报信号 / 提醒触发 / 自选变更事件（去重键见 §4.4） |
 | `get_kline_history` / `get_db_stats` | 本地库 | 供回测读取日 K（升序，≤2000 根）/ 库概况（行数、只数、日期跨度、文件大小，另含各事件表今日条数与 `alertRowsDistinct`） |
-| `get_signal_events` | 本地库 | 读历史信号事件（按 `ts` 倒序，可选 `code`/`kind` 过滤，`limit` 默认 500 上限 5000），供历史信号胜率统计；**空串即不过滤**，SQL 用 `(?1='' OR ...)` 参数化，不拼串 |
 
 ### 4.2 数据源特征（quirk 唯一真源）
 
@@ -187,7 +182,7 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 | `signal_event` | UNIQUE (code, date, kind, name, time) | 180 天 |
 | `alert_event` / `watchlist_change` | 自增（不去重） | 180 天 |
 
-- 写入 API：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_signal_events` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `query_signal_events` / `stats()`。
+- 写入 API：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_signal_events` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `stats()`。
 - **旁路为准**（§7.18）：命令内的自动落库是 `void`（`silent()` 包一层，失败只 stderr）；`record_*_events` 三个命令返回 `Result`，但前端 `utils/history.js` 一律 `.catch(() => {})` 吞掉。全库不引 chrono，日期由 SQL `date('now','+8 hours')` 生成。
 - 事务写法：`conn.unchecked_transaction()` + 语句块 `{}` 包住 `prepare`，必须先于 `tx.commit()` 出作用域（否则借用冲突）。
 - 回测数据来源于 `kline` 表：K 线每次刷新都会整表 upsert，**本地历史随日常使用自然增厚**；`get_stock_kline` 远端只给 120 根（§4.2），故首次回测需点「同步更多历史」补齐。
@@ -267,20 +262,14 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
 21. **K线周期口径**: `klineData` 是全应用共享且可切周期的序列（`klinePeriod` ∈ m5/m15/m30/m60/day/week/month）——消费它的计算与提示词必须显式带上周期，标签与均线口径一律取自 `utils/klinePeriod.js`，禁止硬编码「日K / 5 日均线」；只吃日K的逻辑（T+0 趋势、MACD 背离）改走 `utils/klineCache.js` 的日K缓存，取不到就跳过并如实披露，不得拿周线均线冒充日线
 22. **筹码口径必须如实标注**: 筹码分布是「成交量按价格分布」的**估算**，不是真实持仓成本。换手率衰减只在**日K + 取到换手率**时启用（`useChipDistribution.chipOptionsFromQuote`，逐根留存系数 = 1 − 衰减系数×换手率，衰减系数默认 1，各根换手率由量比折算，无需流通股本）；未启用（分钟/周/月K、缺换手率、停牌无量）时必须说清「未做换手率衰减，老筹码占比偏高」，启用的还要标出所用最新换手率（`chipData.decayTurnoverRate`）——UI（`ChipDistribution.vue`）与 AI 注入（`aiContext.js`）都要按 `chipData.decayed` 取文案，禁止无标注展示筹码峰/获利比例
 23. **持仓行情写入必须走白名单**: `usePositions.updatePositionQuote` 禁止用 `{...pos, ...quote}` 展开合并——只能逐字段拷贝行情字段（`price/prevClose/change/changePct/high/low/open/turnoverRate/pe/amplitude/volume/turnover/quoteAt`）。理由：用户手填字段（`name`/`quantity`/`buyPrice`/阈值）一旦与行情对象同名字段碰撞就会被静默覆盖，且 `prevClose` 正是在此约定下才得以持久化——**没有 `prevClose` 就没有当日盈亏**。用户级字段改动一律走 `updatePositionFields`
-24. **组合统计不得用成本价替代缺失行情**: 当日盈亏 = Σ(现价 − 昨收) × 数量 × 汇率，缺 `prevClose` 的持仓必须计入 `dayProfit.missing` 且**不进涨跌家数**，其 `dayChangePct` 置 `null`（不得回退到成本价，否则会把「没有数据」伪装成「涨跌为 0」）；行业覆盖率不足时同样按 `coveragePct`/`unknownCount` 披露，禁止静默丢弃未覆盖持仓
+24. **当日盈亏不得用成本价替代缺失行情**: 当日盈亏 = Σ(现价 − 昨收) × 数量 × 汇率，缺 `prevClose` 的持仓必须计入 `dayProfit.missing` 且**不进涨跌家数**，其 `dayChangePct` 置 `null`（不得回退到成本价，否则会把「没有数据」伪装成「涨跌为 0」）；行业覆盖率不足时同样按 `coveragePct`/`unknownCount` 披露，禁止静默丢弃未覆盖持仓（原「持仓组合面板」已移除，本条作为通用原则保留）
 25. **提醒接线禁用空 catch 掩盖类型错误**: `App.vue` 中提醒调用普遍写成 `checkXxx(...).catch(() => {})`（§7.18 旁路容错），但这会把**接线层的 TypeError 一并吞掉**——曾有 `positionAlertCodes.value.includes`（该变量是普通数组，无 `.value`）导致止损止盈提醒整体失效且无任何报错。新增提醒接线后必须核对变量类型，并以「真实触发一次」验证链路，不能只依赖 `pnpm build` 通过
-26. **历史信号胜率 ≠ 策略胜率，且必须按信号方向判定**:
-    - **性质区分**：`useSignalBacktest` 是**规则回测**（把日线规则在历史上重放，与用户是否看过无关，样本 = 规则触发次数）；`useSignalHistory` 是**实盘记录统计**（只统计真的落库过的信号，即用户当时确实打开过该股分时图，样本天然稀疏且存在选择偏差）。UI 与 AI 注入都**必须**写明「本页是真实记录信号的统计，样本稀疏且存在选择偏差，不等于策略胜率」，禁止表述为「策略胜率 / 该信号胜率」
-    - **收益口径**：`signal_event` 记录的是**日内**信号（带 `time` 锚点），但分时数据不落库，因此收益一律按**日 K 收盘价**估算，必须标注「按日K收盘估算」，不得声称是分时级收益。持有期为 1/3/5/10/20/30 个**交易日**（与回测面板同口径）；持有期超出已有 K 线长度的样本判为 `insufficient` 并排除，**不得**用最后一根 K 线兜底
-    - **方向判定是正确性核心**：胜负按信号方向对齐——`bull` 信号涨了算胜、`bear` 信号跌了算胜（`summarizeSamples` 内部对 bear 取负）。`dir` 缺失时按名称关键词推断（`inferDirection`）；**推断不出必须返回 `unknown` 并排除在胜率之外**，绝不能默认成看涨——那会让胜率凭空偏向有利方向
-    - **必须披露覆盖度**：缺价格（`price <= 0`）、缺日 K、方向未知的样本都要计数并展示（`coverage` / `stats.unknownDir`）；`judged < 10` 时标注「样本不足」；`profitFactor` 在无亏损样本时必须为 `null`（不得返回 `Infinity`），所有无意义统计量在 UI 上显示 `--` 而非 `NaN`
-    - **平盘不算胜负**：持有期收益恰为 0 的样本单列 `flats`，**不进胜/负分母**（`decided = wins + losses`，`winRatePct = wins / decided`）；全为平盘时胜率返回 `null` 而非 0 或 100。UI 必须显示「N 条平盘未进退分母」，脚注写「胜率 = 胜 ÷（胜 + 负）」
-    - **缺价信号不落库**：`signal_event.price` 是 `REAL NOT NULL DEFAULT 0`，前端无法传 null——因此 `utils/history.js` 的 `buildSignalEvents` 直接丢弃 `price` 缺失/≤0 的信号（`num()` 判空，不用 `|| 0`），并 `console.debug` 记录跳过条数。理由：写 0 会被统计层当成 `no_price` 静默排除，与「价格确实为 0」无法区分，且完全没有提示
+26. **（已移除）历史信号胜率面板**: `SignalHistoryModal` / `useSignalHistory` 已删除，`get_signal_events` 命令与 `SignalEventRow` 一并移除；`signal_event` 仍由信号链路经 `utils/history.js` 旁路记录（保留 §7.20 去重、§7.27 方向白名单，以及「缺价信号不落库」：`buildSignalEvents` 直接丢弃 `price` 缺失/≤0 的信号，不用 `|| 0`）
 27. **落信号方向必须显式声明，只用白名单 + `type` 映射**: `utils/history.js` 的 `pickDir` 取值顺序为 `dir`（白名单 `up/bull/看涨/多` → `bull`，`down/bear/看跌/空` → `bear`，大小写不敏感）→ `type` 映射表（`{bull, bear}`）。**禁止再用「整句中文正则猜方向」**：trap 链路的 `action` 是一整句建议（如「追高风险极大，反弹均价受阻」），修复前被当作方向字段解析，`放量急拉⚠`/`放量急跌⚠` 等信号方向大量落成 `unknown` 而被静默排除胜率。生产方（`useT0Signals`）必须显式给 trap/warn/volumeSignals 补 `dir`；`useVolumeSignals` 只有 `type`（就是真实方向），故保留 `type` 回退。若将来新增的信号同时带 `type` 与非方向语义（如 `trapType`），必须改为**按 kind 区分**，不得继续依赖回退顺序
 28. **市场/代码判定唯一入口（前端）**: 股票代码 → 市场只走 `utils/market.js` 的 `isHKCode` / `isBJCode` / `inferMarket` / `isACode`（5 位 → HK；43/82/83/87/88/92 → BJ；6/900 → SH；其余 SZ；自动剥离 `.SH/.SZ/.BJ/.HK` 后缀与 `sh/sz/bj/hk` 前缀）。禁止再手写 `/^\d{5}$/`、`startsWith("6")`、`market === 17 ? "SH" : "SZ"`（修复前有 6 份重复实现，北交所与港股被错标成 SZ）。同花顺的 17/33 只在热榜接口内映射，不进业务判定
 29. **轮询降频唯一入口**: 新增/修改 `setInterval` 一律走 `utils/refreshInterval.js`——`effectiveInterval(ms)` 取当前应使用间隔（窗口隐藏时 ×`HIDDEN_REFRESH_FACTOR`=4），`onIntervalModeChange(fn)` 在可见性变化时重建定时器（返回注销函数），`setWindowHidden()` 只由 `App.vue` 上报。禁止在组件里裸写间隔常量（修复前 `HotList` 60s 与 `MiniMode` 10s 无条件轮询，隐藏/盘外照常请求）
 30. **涨跌停幅度统一 `utils/limit.js`**: `getLimitPct(code)` / `getLimitThreshold(code)`——主板 ±10%、创业板(30)/科创板(68) ±20%、北交所 ±30%、港股 0（无涨跌停）。**ST/*ST 的涨跌幅限制与所属板块一致**（沪深主板 ST 同样是 ±10%，2026-07-06 新规已取代原 ±5%），因此本模块**只按代码判板块、不接收股票名称**；不要给 ST 单独加分支，也不要为了让 ST 走 ±5% 而把 `name` 传进来。规则来源同步维护在 `src/composables/aiContext.js` 的 `MARKET_RULES`（AI 提示词），两处口径必须一致
-31. **数值渲染统一 `utils/format.js`**: `num`（缺失 → `null`，**禁止回退 0**）、`fmtNum` / `fmtSignedNum` / `fmtPctOrDash`（缺失 → `--`）、`fmtMoney`（**输入单位万元**，缺失 → `--`）、`trendClass`（`up/down/flat`，缺失 → `""`，**0 归 flat 不得判红**）。组件内禁止裸 `.toFixed()` 与 `>= 0 ? 涨 : 跌`；金额为「元」的千分位实现（如 `PortfolioModal` 的 `fmtMoneyThousands`）必须显式命名并注明单位，禁止与万元口径混用
+31. **数值渲染统一 `utils/format.js`**: `num`（缺失 → `null`，**禁止回退 0**）、`fmtNum` / `fmtSignedNum` / `fmtPctOrDash`（缺失 → `--`）、`fmtMoney`（**输入单位万元**，缺失 → `--`）、`trendClass`（`up/down/flat`，缺失 → `""`，**0 归 flat 不得判红**）。组件内禁止裸 `.toFixed()` 与 `>= 0 ? 涨 : 跌`；金额为「元」的千分位实现（如 `fmtMoneyThousands`）必须显式命名并注明单位，禁止与万元口径混用
 32. **Rust 侧不阻塞 async 运行时**: 所有触 DB（同步 rusqlite + 全局 `Mutex`）与本地文件 IO 的命令必须经 `commands.rs` 的 `blocking()`（`tauri::async_runtime::spawn_blocking`）后再 `.await`，禁止在 async 命令体里直接锁 DB 或 `std::fs`（`MutexGuard` 也不能跨 `await`）。同理禁止在命令体里 `std::thread::sleep` / 同步重活
 33. **流式终态必须可判定**: `call_llm_stream` 用 `DoneGuard` 保证每轮**恰好一次** `llm-done`——正常 `{}`，中断 `{status:"partial", partial:true, reason, warning}`；前端 `llmClient` 必须把 `status==="partial"`（或旧版 `warning`）转成 `interrupted`，上层据此标「已中断，内容可能不完整」并允许重试。**禁止**把半截回答静默当成功收尾
 34. **外部 URL 抓取必须钉 IP**: `web_fetch` 先解析并校验全部地址（任一私网即拒），再用 `resolve_to_addrs` 把已校验 IP 钉进 client，重定向手动逐跳（≤5 跳、禁跨主机、每跳复检+重新钉 IP）；主机名用 `url::Url` 解析（兼容 `[::1]`），`is_private_ip` 必须覆盖 IPv4-mapped IPv6。理由：先校验后由 reqwest 二次解析存在 DNS 重绑定窗口

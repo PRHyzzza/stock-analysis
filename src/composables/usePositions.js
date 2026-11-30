@@ -95,8 +95,8 @@ export function usePositions() {
    * 止损止盈阈值等）永不被行情覆盖。早期实现用 `{...pos, ...quote}`，一旦行情对象将来
    * 带上同名字段（如 name/quantity）就会静默改写用户数据，故保留白名单拷贝。
    *
-   * 注意：`prevClose` / `changePct` / `turnoverRate` / `pe` 会被组合面板
-   * （usePortfolio）用于当日盈亏与估值统计，必须落盘。
+   * 注意：`prevClose` / `changePct` / `turnoverRate` / `pe` 会被持仓页
+   * 当日盈亏与估值统计消费，必须落盘。
    */
   function updatePositionQuote(code, quote) {
     const idx = positions.value.findIndex((p) => p.code === code);

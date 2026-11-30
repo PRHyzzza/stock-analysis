@@ -16,9 +16,7 @@ import GlobalAiModal from "./components/GlobalAiModal.vue";
 import ChipDistribution from "./components/ChipDistribution.vue";
 import BacktestModal from "./components/BacktestModal.vue";
 import PositionModal from "./components/PositionModal.vue";
-import PortfolioModal from "./components/PortfolioModal.vue";
 import PaperTradingModal from "./components/PaperTradingModal.vue";
-import SignalHistoryModal from "./components/SignalHistoryModal.vue";
 import ProfileModal from "./components/ProfileModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import IwencaiWindow from "./components/IwencaiWindow.vue";
@@ -171,11 +169,6 @@ async function handleEditPosition(pos) {
 function openPositionsModal() { showPositionsModal.value = true; }
 function closePositionsModal() { showPositionsModal.value = false; }
 
-// ---- 持仓组合弹窗（组合视角：当日盈亏 / 权重 / 集中度 / 行业分布）----
-const showPortfolioModal = ref(false);
-function openPortfolioModal() { showPortfolioModal.value = true; }
-function closePortfolioModal() { showPortfolioModal.value = false; }
-
 // ---- 模拟盘弹窗（选股驱动 · 每日向前累积）----
 const showPaperModal = ref(false);
 function openPaperModal() { showPaperModal.value = true; }
@@ -206,33 +199,6 @@ function handleTogglePaperPool(stock) {
   paperAddToPool([{ code, name: stock?.name || "", source: "detail" }]);
 }
 
-/**
- * 组合面板点击某只持仓 → 切到该股详情并关闭组合面板。
- *
- * selectStock 需要完整的 stock 对象（不是裸 code），此处按项目统一的市场推断规则
- * 构造：5 位=港股，43/82/83/87/88/92 开头=北交所，6 开头=沪市，其余=深市。
- * 行情字段先置 0，随后 selectStock 内部会立即拉取真实行情覆盖。
- */
-function handlePortfolioOpenDetail(code) {
-  const c = String(code || "").replace(/\.(SH|SZ|BJ)$/i, "");
-  if (!c) return;
-  let market;
-  if (/^\d{5}$/.test(c)) market = "HK";
-  else if (/^(43|82|83|87|88|92)/.test(c)) market = "BJ";
-  else market = c.startsWith("6") ? "SH" : "SZ";
-
-  const pos = positions.value.find((p) => p.code === c);
-  closePortfolioModal();
-  selectStock({
-    code: c,
-    name: pos?.name || c,
-    market,
-    price: 0, change: 0, changePct: 0,
-    open: 0, high: 0, low: 0, prevClose: 0,
-    volume: 0, turnover: 0, turnoverRate: 0, pe: 0, amplitude: 0,
-  });
-}
-
 function handlePaperOpenDetail(code) {
   const c = String(code || "").replace(/\.(SH|SZ|BJ)$/i, "");
   if (!c) return;
@@ -243,35 +209,6 @@ function handlePaperOpenDetail(code) {
   selectStock({
     code: c,
     name: poolItem?.name || posItem?.name || c,
-    market,
-    price: 0, change: 0, changePct: 0,
-    open: 0, high: 0, low: 0, prevClose: 0,
-    volume: 0, turnover: 0, turnoverRate: 0, pe: 0, amplitude: 0,
-  });
-}
-
-// ---- 历史信号胜率弹窗（本地历史库 signal_event 的读回路）----
-const showSignalHistoryModal = ref(false);
-function openSignalHistoryModal() { showSignalHistoryModal.value = true; }
-function closeSignalHistoryModal() { showSignalHistoryModal.value = false; }
-
-/**
- * 历史信号面板点击某只股票 → 切到该股详情并关闭面板。
- * 与组合面板同一套市场推断规则；此处没有持仓记录，故名称先用代码占位，
- * selectStock 拉取行情后会以真实名称覆盖。
- */
-function handleSignalHistoryOpenDetail(code) {
-  const c = String(code || "").replace(/\.(SH|SZ|BJ)$/i, "");
-  if (!c) return;
-  let market;
-  if (/^\d{5}$/.test(c)) market = "HK";
-  else if (/^(43|82|83|87|88|92)/.test(c)) market = "BJ";
-  else market = c.startsWith("6") ? "SH" : "SZ";
-
-  closeSignalHistoryModal();
-  selectStock({
-    code: c,
-    name: c,
     market,
     price: 0, change: 0, changePct: 0,
     open: 0, high: 0, low: 0, prevClose: 0,
@@ -745,8 +682,6 @@ onUnmounted(() => {
       :refreshing="refreshing"
       @refresh="handleManualRefresh"
       @open-positions="openPositionsModal"
-      @open-portfolio="openPortfolioModal"
-      @open-signal-history="openSignalHistoryModal"
       @open-paper="openPaperModal"
       @open-profile="openProfileModal"
       @open-settings="openSettingsModal"
@@ -883,25 +818,11 @@ onUnmounted(() => {
       @remove="removePosition"
     />
 
-    <!-- 持仓组合弹窗（组合视角：当日盈亏/权重/集中度/行业分布） -->
-    <PortfolioModal
-      :show="showPortfolioModal"
-      @close="closePortfolioModal"
-      @open-detail="handlePortfolioOpenDetail"
-    />
-
     <!-- 模拟盘弹窗（手动交易） -->
     <PaperTradingModal
       :show="showPaperModal"
       @close="closePaperModal"
       @open-detail="handlePaperOpenDetail"
-    />
-
-    <!-- 历史信号胜率弹窗（本地历史库 signal_event 读取 + 日K回看） -->
-    <SignalHistoryModal
-      :show="showSignalHistoryModal"
-      @close="closeSignalHistoryModal"
-      @open-detail="handleSignalHistoryOpenDetail"
     />
 
     <!-- 画像弹窗 -->

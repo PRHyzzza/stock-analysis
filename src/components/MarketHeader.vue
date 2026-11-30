@@ -21,7 +21,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-positions", "open-portfolio", "open-signal-history", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai"]);
+defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai"]);
 </script>
 
 <template>
@@ -68,23 +68,7 @@ defineEmits(["refresh", "open-positions", "open-portfolio", "open-signal-history
           </svg>
           <span class="label">持仓</span>
         </button>
-        <button class="tool-btn" aria-label="组合" title="持仓组合（当日盈亏 / 权重 / 集中度）" @click="$emit('open-portfolio')">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M2 13V9M6 13V4M10 13V7M14 13V2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-          </svg>
-          <span class="label">组合</span>
-        </button>
-        <button class="tool-btn" aria-label="信号" title="历史信号胜率（本地记录的信号后来涨跌如何）" @click="$emit('open-signal-history')">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M2 2v12h12" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
-            <path d="M4 10l3-3.5 2.5 2L14 4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-            <circle cx="4" cy="10" r="1.2" fill="currentColor"/>
-            <circle cx="7" cy="6.5" r="1.2" fill="currentColor"/>
-            <circle cx="9.5" cy="8.5" r="1.2" fill="currentColor"/>
-          </svg>
-          <span class="label">信号</span>
-        </button>
-        <button class="tool-btn" aria-label="模拟盘" title="模拟盘（选股驱动 · 每日向前累积）" @click="$emit('open-paper')">
+        <button class="tool-btn" aria-label="模拟盘" title="模拟盘（手动交易）" @click="$emit('open-paper')">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
             <rect x="1.8" y="8.6" width="2.6" height="5" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
             <rect x="6" y="5.4" width="2.6" height="8.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>

@@ -8,7 +8,7 @@ use crate::db;
 use crate::types::{
     AlertEventInput, AuctionOpportunities, DbStats, HotListData, IndustryData, IntradayData,
     KlineItem, LimitUpLadder, MarketIndex, MarketSentiment, MoneyFlow, MoneyFlowHistoryItem,
-    SearchResult, SectorStrength, SignalEventInput, SignalEventRow, StockQuote, UpdateInfo,
+    SearchResult, SectorStrength, SignalEventInput, StockQuote, UpdateInfo,
 };
 use std::fs;
 use tauri::Manager;
@@ -622,24 +622,6 @@ pub async fn get_kline_history(
 #[tauri::command]
 pub async fn get_db_stats() -> Result<DbStats, String> {
     blocking("读取库概况", db::stats).await
-}
-
-/// 读取历史信号事件（`code` / `kind` 为空串表示不过滤），供「实盘信号胜率」统计。
-/// 信号由前端计算后经 `record_signal_events` 落库，此前只写不读。
-#[tauri::command]
-pub async fn get_signal_events(
-    code: Option<String>,
-    kind: Option<String>,
-    limit: Option<u32>,
-) -> Result<Vec<SignalEventRow>, String> {
-    blocking("读取历史信号", move || {
-        db::query_signal_events(
-            code.as_deref().filter(|s| !s.is_empty()),
-            kind.as_deref().filter(|s| !s.is_empty()),
-            limit.unwrap_or(500),
-        )
-    })
-    .await
 }
 
 #[cfg(test)]
