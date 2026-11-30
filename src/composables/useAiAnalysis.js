@@ -2,7 +2,7 @@ import { ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getMergedTools, getMergedToolImpl, getToolImpl } from "../skills/index.js";
 import { PICKS_MARKER } from "../skills/StockPicks.js";
-import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached, HOT_SELECT_NOTE } from "./aiContext.js";
+import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached } from "./aiContext.js";
 import { callLlmStream } from "./llmClient.js";
 import { useUserProfileSingleton } from "./useUserProfile.js";
 import { useSettings } from "./useSettings.js";
@@ -140,7 +140,7 @@ function buildGlobalSystemPrompt(userProfile, currentStock = null, contextData =
 
 ## 可用工具
 你拥有以下工具可以调用：
-${skillsPrompt}${HOT_SELECT_NOTE}
+${skillsPrompt}
 
 ## 联网搜索${webSearchEnabled ? `
 联网搜索已开启，但不是每次回答都要搜索：需要政策/公告/新闻等时效信息、用户明确要求查最新、或个股异动需要外部原因时才搜索；概念解释、交易规则等通用知识直接回答。需要搜索时先拆实词关键词（如「600519 一季报」），再叠加本地工具数据，回答标注来源；搜不到就明确告知，不要编造新闻内容。` : `
@@ -154,7 +154,7 @@ ${userProfile ? userProfile : "（未设置）"}
 ${preloaded ? `## 系统已预加载的数据
 ${preloaded}
 
-**注意**：以上大盘指数、持仓及热榜股票数据已随对话预加载。用户询问大盘环境、指数走势、持仓情况或热榜选股时，直接使用这些数据回答，无需重复调用工具。若热榜数据存在，请基于预加载的热榜行情与资金流数据综合分析哪些股票值得买入。
+**注意**：以上大盘指数及持仓数据已随对话预加载。用户询问大盘环境、指数走势或持仓情况时，直接使用这些数据回答，无需重复调用工具。
 ` : ""}
 
 ${MARKET_RULES.A}
@@ -310,7 +310,7 @@ AI: ${aiResponse}`;
 
   /**
    * 发送消息 → Agent 循环 + 流式输出 + 后台画像更新
-   * @param {boolean} skipProfileUpdate - true 时不更新用户画像（自动生成的分析指令，如热榜选股）
+   * @param {boolean} skipProfileUpdate - true 时不更新用户画像（自动生成的分析指令，如问财选股结果解读）
    * @param {Object} opts - { injected: true } 时消息带 _injected 标记（不持久化，用于外部注入）
    */
   async function sendMessage(text, currentStock, contextData, skipProfileUpdate = false, opts = {}) {
@@ -518,7 +518,7 @@ AI: ${aiResponse}`;
         if (pendingPicks?.length) finalMsg.picks = pendingPicks;
       }
 
-      // 后台异步更新用户画像（全局对话同样学习用户偏好；热榜选股等自动指令跳过，避免污染画像；
+      // 后台异步更新用户画像（全局对话同样学习用户偏好；问财选股等自动指令跳过，避免污染画像；
       // 流式期间已切股则跳过，避免把旧对话内容写进画像）
       if (!skipProfileUpdate && gen === streamGeneration) {
         updateUserProfileBackground(text, finalContent);

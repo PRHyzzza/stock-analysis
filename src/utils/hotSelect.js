@@ -1,11 +1,12 @@
 /**
- * hotSelect — 热榜选股（移植 iblog paper 模块 PaperSelectionService 的打分口径）
+ * hotSelect — 「选股分」（移植 iblog paper 模块 PaperSelectionService 的打分口径）
  *
- * **定位：只产生候选，不下单。** 与 `paperScore.js`（6 因子 0-100 参考分）是两套并列口径：
+ * **定位：纯参考评分，不下单、不产候选池。** 与 `paperScore.js`（6 因子 0-100 参考分）
+ * 构成模拟盘自选的**两套并列评分**：
  * - `paperScore`：回答「这只票现在强不强、有没有风险」，对任意标的都能算，用于排序与复盘
- * - `hotSelect`：回答「今天热榜里哪些票同时满足技术形态 + 资金流入」，只在热榜池内跑，
- *   权重合计 140（不是百分制），门槛与权重直接对应 iblog 的参数
- * 两者都是**排序/筛选工具，不是收益预测**（§7.19/§7.26），UI 必须如实标注。
+ * - `hotSelect`：回答「技术形态 + 资金流入 + 人气（热榜名次）的配合度」，权重合计 140
+ *   （不是百分制），由 `usePaperAccount.loadPoolScores` 在自选页逐只计算并展示
+ * 两者都是**排序/观察工具，不是收益预测**（§7.19/§7.26/§7.35），UI 必须如实标注。
  *
  * 口径来源：iblog `PaperSelectionService`（Java）——
  *   候选池 = 同花顺热榜前 `universeSize` 只（不做全市场扫描，5000+ 只拉日 K 会被上游限流）

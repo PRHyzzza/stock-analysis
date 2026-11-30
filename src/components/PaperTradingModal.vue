@@ -19,7 +19,8 @@
  *   - A 股 T+1：当日买入的股份当日不可卖
  *   - 净值按**收盘价**记账（与实时权益是两个口径），缺价标 `partial`
  *
- * 参考打分（6 因子 + 风险扣分 + 战法）只做展示，**不参与任何成交判定**。
+ * 自选页有两套并列评分——参考分（6 因子 + 风险扣分 + 战法）与选股分（热榜口径 13 因子加权）——
+ * 都只做展示，**不参与任何成交判定**。
  */
 import { ref, computed, watch, onUnmounted } from "vue";
 import { usePaperAccount } from "../composables/usePaperAccount.js";
@@ -28,6 +29,7 @@ import { getToday } from "../utils/marketTime.js";
 import { effectiveInterval, onIntervalModeChange } from "../utils/refreshInterval.js";
 import { DEFAULT_CONFIG, floorLot, maxBuyShares, sellableShares } from "../utils/paperEngine.js";
 import { DEFAULT_SCORE_CONFIG } from "../utils/paperScore.js";
+import { DEFAULT_HOT_SELECT_CONFIG } from "../utils/hotSelect.js";
 import { describeAuction, MIN_PROMOTION_SAMPLES } from "../utils/eventSignals.js";
 
 const props = defineProps({
@@ -391,10 +393,13 @@ function heldShares(code) {
   return positionRows.value.find((p) => p.code === code)?.shares || 0;
 }
 
-/** 自选页是否按参考分排序 */
+/** 自选页是否按参考分 / 选股分排序（二者互斥） */
 const poolSortByScore = ref(false);
+const poolSortByHot = ref(false);
+watch(poolSortByScore, (v) => { if (v) poolSortByHot.value = false; });
+watch(poolSortByHot, (v) => { if (v) poolSortByScore.value = false; });
 
-/** 自选行（附参考分；可按分排序，未打分的排最后） */
+/** 自选行（附两套评分；可按任一评分排序，未打分的排最后） */
 const poolRows = computed(() => {
   const rows = pool.value.map((p) => {
     const entry = poolScores.value[p.code];
@@ -411,12 +416,19 @@ const poolRows = computed(() => {
       ret5: res?.metrics?.ret5Pct ?? null,
       scoreText: entry?.text || "",
       scoreErr: entry?.error || "",
+      // 第二套评分：热榜口径（0–140 + 题材/情绪），与参考分并列、互不折算
+      hot: entry?.hot?.enough ? entry.hot.score : null,
+      hotText: entry?.hotText || "",
+      hotErr: entry?.hotError || "",
+      hotReasons: Array.isArray(entry?.hot?.reasons) ? entry.hot.reasons : [],
+      hotMissing: Array.isArray(entry?.hot?.missing) ? entry.hot.missing : [],
     };
   });
-  if (!poolSortByScore.value) return rows;
+  if (!poolSortByScore.value && !poolSortByHot.value) return rows;
+  const key = poolSortByHot.value ? "hot" : "score";
   return rows.slice().sort((a, b) => {
-    const av = a.score == null ? -1 : a.score;
-    const bv = b.score == null ? -1 : b.score;
+    const av = a[key] == null ? -1 : a[key];
+    const bv = b[key] == null ? -1 : b[key];
     return bv - av || String(a.code).localeCompare(String(b.code));
   });
 });
@@ -1269,9 +1281,11 @@ onUnmounted(() => {
                 <div v-else-if="auctionError" class="sentiment-warn auc-warn">{{ auctionError }}</div>
               </div>
 
-              <!-- 参考分只描述形态：历史回放已证伪其短线预测力，禁止当作选股信号 -->
+              <!-- 两种评分都只做参考：参考分的历史预测力已被证伪，选股分是热榜口径的因子加权，均不是收益预测 -->
               <p class="score-caveat">
-                参考分只描述日线形态，不是短线上涨概率：2588 个历史样本的 IC 约 −0.02，高分档反而偏弱。请勿据此选股。
+                自选有<b>两套评分</b>，都只做观察、不参与买卖判定：<b>参考分</b>（6 因子 + 风险扣分 + 战法共振，0–100）
+                只描述日线形态，2588 个历史样本的 IC 约 −0.02，高分档反而偏弱；<b>选股分</b>（热榜口径：13 因子加权上限 140，题材 0–8 先加、情绪 0.90–1.10 后乘）
+                衡量「技术形态 + 资金流入 + 人气」的配合度。两者口径不同、互不折算，都不是短线上涨概率，请勿据此选股。
               </p>
 
               <div v-if="!pool.length" class="tab-empty">
@@ -1284,7 +1298,11 @@ onUnmounted(() => {
                     <input type="checkbox" v-model="poolSortByScore" />
                     按参考分排序
                   </label>
-                  <span class="pool-score-hint">参考分 = 6 因子 + 风险扣分 + 战法共振，每天算一次；不参与买卖判定</span>
+                  <label class="pool-sort">
+                    <input type="checkbox" v-model="poolSortByHot" />
+                    按选股分排序
+                  </label>
+                  <span class="pool-score-hint">参考分 = 6 因子 + 风险扣分 + 战法共振；选股分 = 热榜口径 13 因子加权。两套都每天算一次，均不参与买卖判定</span>
                   <div v-if="selectedCount" class="pool-del">
                     <span class="pool-sel-count">已选 {{ selectedCount }} 只</span>
                     <button
@@ -1312,6 +1330,7 @@ onUnmounted(() => {
                       </th>
                       <th>名称</th>
                       <th class="num">参考分</th>
+                      <th class="num">选股分</th>
                       <th class="num">持仓</th>
                       <th>操作</th>
                     </tr>
@@ -1357,6 +1376,21 @@ onUnmounted(() => {
                         </template>
                         <span v-else-if="poolScoreBusy" class="muted">…</span>
                         <span v-else class="muted">{{ p.scoreErr ? "—" : "--" }}</span>
+                      </td>
+                      <td
+                        class="num pool-score"
+                        :title="p.hotText || p.hotErr || '未打分'"
+                      >
+                        <template v-if="p.hot != null">
+                          <span :class="p.hot >= DEFAULT_HOT_SELECT_CONFIG.minScore ? 'up' : 'muted'">{{ p.hot }}</span>
+                          <span
+                            v-if="p.hotReasons.length"
+                            class="score-tag pattern"
+                            :title="p.hotReasons.join('、')"
+                          >{{ p.hotReasons[0] }}</span>
+                        </template>
+                        <span v-else-if="poolScoreBusy" class="muted">…</span>
+                        <span v-else class="muted">{{ p.hotErr ? "—" : "--" }}</span>
                       </td>
                       <td class="num" :class="heldShares(p.code) ? '' : 'muted'">
                         {{ heldShares(p.code) ? `${sharesText(heldShares(p.code))} 股` : "—" }}

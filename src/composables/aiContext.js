@@ -4,7 +4,6 @@
  */
 import systemPromptTemplate from "../prompts/system-prompt.md?raw";
 import { getMergedSystemPrompt } from "../skills/index.js";
-import { HOT_SELECT_DISCLOSURE } from "../skills/HotSelect.js";
 import { DEFAULT_KLINE_PERIOD, getPeriodMeta, periodLabel } from "../utils/klinePeriod.js";
 
 /**
@@ -57,21 +56,6 @@ export function getSkillsPromptCached(webSearchEnabled) {
   }
   return skillsPromptCache.get(key);
 }
-
-/** 热榜注入上限：热榜接口可达上百只，全量注入会让 system prompt 涨到数万字符 */
-export const HOT_STOCK_LIMIT = 30;
-
-/**
- * 热榜选股面板的边界说明（§7.38）：面板候选只存 localStorage，没有工具能读，
- * 这里显式告诉模型「结果不在上下文」，避免它编造面板分数。
- */
-export const HOT_SELECT_NOTE = `
-## 热榜选股面板（只产候选，结果不在你的上下文）
-
-- 顶部 \`[选股 热榜 画像]\` → 「热榜」可打开该面板；候选池 = 同花顺热榜前 N 只，按固定因子加权（默认门槛 60 分、最多 5 只），细节见下方「热榜选股面板」技能段与 PROJECT.md §7.38。
-- 候选只缓存在 localStorage \`stock-analysis-hot-select\`，**没有任何工具能读取**：不要编造面板分数；用户需要时请他贴代码，或你自己按同一口径用 \`get_hot_list\` + 行情/资金流工具复算并说明是复算结果。
-- ${HOT_SELECT_DISCLOSURE}
-`;
 
 /**
  * 计算移动平均线
@@ -138,38 +122,6 @@ export function serializeContext(contextData) {
 
   if (contextData.indices && Array.isArray(contextData.indices) && contextData.indices.length > 0) {
     parts.push(`## 预加载大盘指数\n${JSON.stringify(contextData.indices, null, 2)}`);
-  }
-
-  // 预加载热榜股票数据（热榜选股功能：排名 + 行情要点 + 主力资金 + K线摘要）
-  // 全量注入（可达上百只）会把上下文撑到数万字符，只注入前 N 名并注明总数与截断
-  if (contextData.hotStocks && Array.isArray(contextData.hotStocks) && contextData.hotStocks.length > 0) {
-    const total = contextData.hotStocks.length;
-    const shown = contextData.hotStocks.slice(0, HOT_STOCK_LIMIT);
-    const hotSummary = shown.map((s) => {
-      const row = {
-        排名: s.rank,
-        代码: s.code,
-        名称: s.name,
-        热度: s.hot,
-        涨跌幅: s.changePct != null ? `${s.changePct.toFixed(2)}%` : "--",
-        排名变化: s.rankChg,
-        概念: (s.tags || []).join("、"),
-        现价: s.price,
-        换手率: s.turnoverRate != null ? `${s.turnoverRate.toFixed(2)}%` : "--",
-        成交额万: s.turnover,
-        振幅: s.amplitude != null ? `${s.amplitude.toFixed(2)}%` : "--",
-        主力净流入万: s.mainNetInflow,
-        主力净占比: s.mainNetPct != null ? `${s.mainNetPct.toFixed(2)}%` : "--",
-        超大单净流入万: s.superLargeNet,
-        大单净流入万: s.largeNet,
-      };
-      // K 线摘要（紧凑格式）：最近 10 根日K + 均线
-      if (s.kline && s.kline.recent && s.kline.recent.length) {
-        row.K线 = `最近${s.kline.recent.length}日:[${s.kline.recent.map((k) => `${k.date}:${k.close}`).join(" ")}] MA5=${s.kline.ma5} MA10=${s.kline.ma10} MA20=${s.kline.ma20}`;
-      }
-      return row;
-    });
-    parts.push(`## 预加载热榜股票数据（共 ${total} 只，此处仅注入排名前 ${hotSummary.length} 只；含实时行情 + 主力资金流向 + 日K线摘要，已包含在上下文中无需重新调用工具）\n${JSON.stringify(hotSummary, null, 2)}`);
   }
 
   if (contextData.positions && Array.isArray(contextData.positions) && contextData.positions.length > 0) {
@@ -286,7 +238,7 @@ ${preloadedData}
   const prompt = systemPromptTemplate
     .replace("{{BEIJING_TIME}}", beijingTime)
     .replace("{{PRELOAD_SECTION}}", preloadSection)
-    .replace("{{SKILL_PROMPTS}}", skillsPrompt + HOT_SELECT_NOTE)
+    .replace("{{SKILL_PROMPTS}}", skillsPrompt)
     .replace("{{SEARCH_POLICY}}", searchPolicy)
     .replace("{{USER_PROFILE}}", profileSection)
     .replace("{{MARKET_RULES}}", marketRules)

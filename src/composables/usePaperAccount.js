@@ -37,6 +37,7 @@ import {
 } from "../utils/paperEngine.js";
 import { overnightGaps, summarizeMatches } from "../utils/paperReview.js";
 import { describeScore, scoreBars } from "../utils/paperScore.js";
+import { DEFAULT_HOT_SELECT_CONFIG, describeHotCandidate, scoreHotCandidate } from "../utils/hotSelect.js";
 import { sentimentOf, sectorBoostOf } from "../utils/marketSentiment.js";
 import { auctionFlagsOf, promotionStats } from "../utils/eventSignals.js";
 
@@ -49,6 +50,17 @@ const POOL_KEY = "stock-analysis-paper-pool";
 const MIN_BARS = 60;
 /** 拉取日 K 的条数上限 */
 const KLINE_LIMIT = 2000;
+/**
+ * 「选股分」（热榜口径）用的默认参数。
+ * 自选不设门槛（没有候选池），只借用 `utils/hotSelect.js` 的因子阈值；改权重/阈值只改那一处。
+ */
+const HOT_SCORE_CONFIG = DEFAULT_HOT_SELECT_CONFIG;
+/** 选股分取资金流的并发（对齐原热榜口径，避免上游限流） */
+const HOT_MONEY_CONCURRENCY = 3;
+/** 资金流连续失败多少次熔断（只把剩余票的「主力资金」因子按缺失处理，不报错） */
+const HOT_MONEY_FAIL_LIMIT = 3;
+/** 选股分最多为多少只票拉分时（分时均价因子较贵，超出部分按缺失处理） */
+const HOT_INTRADAY_MAX = 20;
 /** 净值补点的最小间隔（主窗口轮询时避免每分钟写一次 localStorage） */
 const NAV_THROTTLE_MS = 5 * 60 * 1000;
 /** 隔夜复盘最多取多少只标的的日 K（逐只串行，太多会很慢） */
@@ -81,6 +93,21 @@ function loadPool() {
 /** 本地 HH:mm（成交时间，仅用于流水展示） */
 function hhmm(at = new Date()) {
   return `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
+}
+
+/** 并发闸门：固定 worker 数拉取，结果按输入顺序回填 */
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (cursor < items.length) {
+      const i = cursor;
+      cursor += 1;
+      out[i] = await fn(items[i], i);
+    }
+  });
+  await Promise.all(workers);
+  return out;
 }
 
 /** 单例 */
@@ -720,6 +747,80 @@ export function usePaperAccount() {
   }
 
   /**
+   * 为「选股分」（热榜口径）准备一次批量输入：实时行情、热榜名次、主力资金、分时。
+   *
+   * 与 6 因子参考分不同，选股分需要实时行情（量比/换手/流通市值/涨幅）与主力资金流，
+   * 每次重算额外取这些数据；缺失的因子由 `scoreHotCandidate` 记入 missing，不补 0。
+   * 资金流对齐原热榜口径：并发 3、连续 3 次失败熔断（只影响本批「主力资金」因子）。
+   *
+   * @param {string[]} codes
+   * @returns {Promise<{ quoteMap: object, hotMap: object, moneyByCode: object, intradayByCode: object }>}
+   */
+  async function loadHotScoreInputs(codes) {
+    const list = (Array.isArray(codes) ? codes : [])
+      .map((c) => String(c ?? "").trim())
+      .filter((c) => /^\d{6}$/.test(c));
+    const quoteMap = {};
+    const hotMap = {};
+    const moneyByCode = {};
+    const intradayByCode = {};
+    if (!list.length) return { quoteMap, hotMap, moneyByCode, intradayByCode };
+
+    // ① 实时行情（量比/换手/流通市值/涨幅）
+    try {
+      const quotes = await invoke("get_stock_quotes_batch", { codes: list });
+      for (const q of Array.isArray(quotes) ? quotes : []) {
+        if (q?.code) quoteMap[q.code] = q;
+      }
+    } catch {
+      /* 行情缺失：相关因子记 missing */
+    }
+
+    // ② 热榜名次变化（只对仍在热榜的票计分，其余记 missing）
+    try {
+      const data = await invoke("get_hot_list", { apiKey: getFuyaoKey() || null });
+      for (const h of Array.isArray(data?.stock_list) ? data.stock_list : []) {
+        const c = String(h?.code || "").trim();
+        if (c) hotMap[c] = h;
+      }
+    } catch {
+      /* 热榜缺失：名次因子记 missing */
+    }
+
+    // ③ 主力资金流（并发 3 + 熔断）
+    let consecutive = 0;
+    let tripped = false;
+    await mapLimit(list, HOT_MONEY_CONCURRENCY, async (code) => {
+      if (tripped) return;
+      try {
+        const data = await invoke("get_stock_money_flow", { code });
+        if (data && typeof data === "object") {
+          moneyByCode[code] = data;
+          consecutive = 0;
+        } else {
+          consecutive += 1;
+          if (consecutive >= HOT_MONEY_FAIL_LIMIT) tripped = true;
+        }
+      } catch {
+        consecutive += 1;
+        if (consecutive >= HOT_MONEY_FAIL_LIMIT) tripped = true;
+      }
+    });
+
+    // ④ 分时均价（最多前 20 只，超出部分按缺失处理）
+    await mapLimit(list.slice(0, HOT_INTRADAY_MAX), HOT_MONEY_CONCURRENCY, async (code) => {
+      try {
+        const data = await invoke("get_stock_intraday", { code });
+        if (Array.isArray(data?.items) && data.items.length) intradayByCode[code] = data;
+      } catch {
+        /* 分时缺失：站上均价线因子记 missing（非交易时段属正常） */
+      }
+    });
+
+    return { quoteMap, hotMap, moneyByCode, intradayByCode };
+  }
+
+  /**
    * 给自选池逐只算参考分（串行；已算过的当天跳过）
    *
    * 为什么要缓存到日期：日 K 一天只变一次，重复算既慢又浪费；
@@ -759,14 +860,37 @@ export function usePaperAccount() {
       await loadAuction(codes, force);
       const regime = sentimentInfo.value?.factor ?? 1;
       const benchRet = benchRet20PctNow();
+      // 选股分（热榜口径）需要的行情/热榜/资金流/分时，一次性批量拉取
+      const hotInputs = await loadHotScoreInputs(todo);
       for (let i = 0; i < todo.length; i++) {
         const code = todo[i];
+        const name = pool.value.find((p) => p.code === code)?.name || "";
         const bars = await fetchBars(code);
+        const boost = sectorBoostFor(code);
+        // 第二套评分：热榜口径（0–140 + 题材 0–8 先加、情绪 0.90–1.10 后乘），纯参考
+        const hot = bars.length
+          ? scoreHotCandidate({
+              code,
+              name,
+              hot: hotInputs.hotMap[code] || null,
+              quote: hotInputs.quoteMap[code] || null,
+              bars,
+              money: hotInputs.moneyByCode[code] || null,
+              intraday: hotInputs.intradayByCode[code] || null,
+              context: { sectorBoost: boost?.available ? Number(boost.boost) || 0 : 0, sentimentFactor: regime },
+              config: HOT_SCORE_CONFIG,
+            })
+          : null;
+        const hotError = hot
+          ? (hot.enough ? "" : (hot.missing?.[0] || "日K不足"))
+          : "没有日 K 数据";
         let entry;
         if (!bars.length) {
-          entry = { res: null, text: "", error: "没有日 K 数据，无法打分", at: today, sector: null };
+          entry = {
+            res: null, text: "", error: "没有日 K 数据，无法打分", at: today, sector: null,
+            hot, hotText: "", hotError,
+          };
         } else {
-          const boost = sectorBoostFor(code);
           const res = scoreBars(bars.slice(-200), code, {
             regimeFactor: regime,
             sectorBoost: boost.boost,
@@ -778,6 +902,9 @@ export function usePaperAccount() {
             error: res.enough ? "" : `日 K 仅 ${res.bars} 根（不足 60 根）`,
             at: today,
             sector: boost,
+            hot,
+            hotText: hot ? describeHotCandidate(hot) : "",
+            hotError,
           };
         }
         poolScores.value = { ...poolScores.value, [code]: entry };
@@ -1105,7 +1232,7 @@ export function usePaperAccount() {
     refreshPrices,
     refreshNav,
     maybeRecordNav,
-    // 日 K（本地库优先、不足再走网络）：热榜选股复用同一口径，不要再写第二份拉取逻辑
+    // 日 K（本地库优先、不足再走网络）：参考分与选股分（热榜口径）复用同一口径，不要再写第二份拉取逻辑
     fetchBars,
     // 复盘
     review,
