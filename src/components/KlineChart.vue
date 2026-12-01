@@ -5,6 +5,7 @@ import { calcSupportResistance } from "../composables/useSupportResistance.js";
 import { useSettings } from "../composables/useSettings.js";
 import { usePositions } from "../composables/usePositions.js";
 import { getPeriodMeta } from "../utils/klinePeriod.js";
+import { ichimoku, ichimokuBias } from "../utils/ichimoku.js";
 import DataFreshness from "./DataFreshness.vue";
 
 const { positions } = usePositions();
@@ -206,6 +207,157 @@ const maLatestValues = ref({});
 /** 当前启用的均线周期（响应式，随设置变化） */
 const activeMaPeriods = computed(() => settings.klineMaPeriods || [5, 10, 20, 30]);
 const show30DayHL = computed(() => settings.klineShow30DayHL !== false);
+
+// ── 一目均衡表叠加（五条线 + 云） ──────────────────────────────
+const showIchimoku = ref(false);
+const ichimokuBiasValue = ref(null);
+const ichimokuSeries = {};
+let ichimokuCloud = null;
+const ICHIMOKU_COLORS = {
+  tenkan: "#ef6c00",   // 转换线
+  kijun: "#1565c0",    // 基准线
+  senkouA: "#00897b",  // 先行带A
+  senkouB: "#8d6e63",  // 先行带B
+  chikou: "#9e9e9e",   // 迟行线（虚线）
+};
+
+/**
+ * 云填充 primitive：把先行带A / B 之间的区域用半透明色填充，zOrder=bottom 画在 K 线之下。
+ * lightweight-charts 没有内置「两线之间填充」，故用 canvas primitive 自绘；
+ * 数据用已前移对齐到每根 K 线的 a/b 值（见 utils/ichimoku.js），因此只画历史区、不画未来。
+ */
+class IchimokuCloudPrimitive {
+  constructor() {
+    this._data = [];
+    this._chart = null;
+    this._series = null;
+    this._requestUpdate = null;
+    this._views = [{
+      zOrder: () => "bottom",
+      renderer: () => ({ draw: (target) => this._draw(target) }),
+    }];
+  }
+  attached({ chart, series, requestUpdate }) {
+    this._chart = chart;
+    this._series = series;
+    this._requestUpdate = requestUpdate || null;
+  }
+  detached() {
+    this._chart = null;
+    this._series = null;
+  }
+  setData(data) {
+    this._data = data;
+    if (this._requestUpdate) this._requestUpdate();
+  }
+  updateAllViews() {}
+  paneViews() {
+    return this._views;
+  }
+  _draw(target) {
+    if (!this._chart || !this._series) return;
+    const ts = this._chart.timeScale();
+    const priceToY = (p) => this._series.priceToCoordinate(p);
+    target.useBitmapCoordinateSpace((scope) => {
+      const ctx = scope.context;
+      const hpr = scope.horizontalPixelRatio;
+      const vpr = scope.verticalPixelRatio;
+      let prev = null;
+      for (const p of this._data) {
+        if (p.a == null || p.b == null) { prev = null; continue; }
+        const x = ts.timeToCoordinate(p.time);
+        const ya = priceToY(p.a);
+        const yb = priceToY(p.b);
+        if (x == null || ya == null || yb == null) { prev = null; continue; }
+        const cur = { x: x * hpr, ya: ya * vpr, yb: yb * vpr, a: p.a, b: p.b };
+        if (prev) {
+          const bullish = (prev.a + p.a) - (prev.b + p.b) >= 0;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.ya);
+          ctx.lineTo(cur.x, cur.ya);
+          ctx.lineTo(cur.x, cur.yb);
+          ctx.lineTo(prev.x, prev.yb);
+          ctx.closePath();
+          ctx.fillStyle = bullish ? "rgba(231, 76, 60, 0.10)" : "rgba(39, 174, 96, 0.10)";
+          ctx.fill();
+        }
+        prev = cur;
+      }
+    });
+  }
+}
+
+function ensureIchimokuSeries() {
+  if (!chart) return;
+  const defs = [
+    ["tenkan", ICHIMOKU_COLORS.tenkan, 1],
+    ["kijun", ICHIMOKU_COLORS.kijun, 1],
+    ["senkouA", ICHIMOKU_COLORS.senkouA, 1],
+    ["senkouB", ICHIMOKU_COLORS.senkouB, 1],
+    ["chikou", ICHIMOKU_COLORS.chikou, 2], // lineStyle 2 = dashed
+  ];
+  defs.forEach(([key, color, lineStyle]) => {
+    if (!ichimokuSeries[key]) {
+      ichimokuSeries[key] = chart.addSeries(LineSeries, {
+        color,
+        lineWidth: 1,
+        lineStyle,
+        priceLineVisible: false,
+        lastValueVisible: false,
+        crosshairMarkerVisible: false,
+      });
+    }
+  });
+}
+
+function clearIchimoku() {
+  Object.keys(ichimokuSeries).forEach((k) => {
+    try { chart?.removeSeries(ichimokuSeries[k]); } catch (e) {}
+    delete ichimokuSeries[k];
+  });
+  if (ichimokuCloud && candleSeries) {
+    try { candleSeries.detachPrimitive(ichimokuCloud); } catch (e) {}
+  }
+  ichimokuCloud = null;
+  ichimokuBiasValue.value = null;
+}
+
+function updateIchimoku(newData) {
+  if (!chart || !candleSeries) return;
+  if (!showIchimoku.value || !newData || newData.length === 0) {
+    clearIchimoku();
+    return;
+  }
+  ensureIchimokuSeries();
+  const res = ichimoku(newData);
+  const timeAt = (i) => toChartTime(newData[i].date);
+  const toLine = (arr) => arr.map((v, i) => (v == null ? { time: timeAt(i) } : { time: timeAt(i), value: v }));
+  ["tenkan", "kijun", "senkouA", "senkouB", "chikou"].forEach((k) => {
+    if (ichimokuSeries[k]) ichimokuSeries[k].setData(toLine(res.lines[k]));
+  });
+  const cloudData = newData.map((_, i) => ({
+    time: timeAt(i),
+    a: res.lines.senkouA[i],
+    b: res.lines.senkouB[i],
+  }));
+  if (!ichimokuCloud) {
+    ichimokuCloud = new IchimokuCloudPrimitive();
+    candleSeries.attachPrimitive(ichimokuCloud);
+  }
+  ichimokuCloud.setData(cloudData);
+  ichimokuBiasValue.value = ichimokuBias(res);
+}
+
+// 切换一目均衡表按钮时即时重绘
+watch(showIchimoku, () => {
+  if (props.data && props.data.length > 0) updateIchimoku(props.data);
+});
+
+/** 图上一目结论徽标配色 */
+const ichimokuVerdictClass = computed(() => {
+  const v = ichimokuBiasValue.value?.verdict;
+  return v === "看多" ? "is-up" : v === "看空" ? "is-down" : "is-flat";
+});
 
 function computeMA(data, period) {
   const result = [];
@@ -458,6 +610,9 @@ function updateChartData(newData) {
   // 渲染持仓成本线
   updateCostLine();
 
+  // 一目均衡表叠加（开启时）
+  if (showIchimoku.value) updateIchimoku(newData);
+
   // 仅当数据身份变化（切换股票/周期）时 fitContent，
   // 定时刷新（默认 120s）不重置用户缩放/平移
   const firstItem = newData[0];
@@ -501,6 +656,7 @@ watch(
       });
       markersPlugin?.setMarkers([]);
       signalMarkersPlugin?.setMarkers([]);
+      clearIchimoku();
     }
   },
   { deep: true, immediate: true }
@@ -577,6 +733,7 @@ onUpdated(() => {
 
 onUnmounted(() => {
   if (chart) {
+    clearIchimoku();
     if (chart._observer) chart._observer.disconnect();
     chart.remove();
     chart = null;
@@ -639,11 +796,31 @@ onUnmounted(() => {
             @click="emit('change-period', 'month')"
           >月 K</button>
         </div>
+        <button
+          class="ichimoku-toggle"
+          :class="{ active: showIchimoku }"
+          :aria-pressed="showIchimoku"
+          :aria-label="showIchimoku ? '隐藏一目均衡表' : '显示一目均衡表'"
+          title="一目均衡表"
+          @click="showIchimoku = !showIchimoku"
+        >一目</button>
+        <span
+          v-if="showIchimoku && ichimokuBiasValue"
+          class="ichimoku-verdict"
+          :class="ichimokuVerdictClass"
+        >{{ ichimokuBiasValue.verdict }}</span>
         <div class="kline-legend">
           <span v-for="p in activeMaPeriods" :key="p" class="legend-item ma-legend">
             <span class="legend-dot" :style="{ background: ALL_MA_COLORS[p] || '#888' }"></span>
             MA{{ p }} <span class="ma-value">{{ maLatestValues[p]?.toFixed(2) ?? "--" }}</span>
           </span>
+          <template v-if="showIchimoku">
+            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.tenkan }"></span>转</span>
+            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.kijun }"></span>基</span>
+            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.senkouA }"></span>先A</span>
+            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.senkouB }"></span>先B</span>
+            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.chikou }"></span>迟行</span>
+          </template>
         </div>
       </div>
     </div>
@@ -744,6 +921,53 @@ onUnmounted(() => {
   background: var(--card-bg);
   color: var(--ink);
   box-shadow: var(--shadow-card);
+}
+
+/* 一目均衡表叠加开关 */
+.ichimoku-toggle {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-muted);
+  transition: all var(--transition-fast);
+  letter-spacing: -0.009em;
+}
+.ichimoku-toggle:hover {
+  color: var(--text-secondary);
+  background: var(--hover-bg);
+}
+.ichimoku-toggle:active {
+  transform: scale(0.98);
+}
+.ichimoku-toggle.active {
+  background: var(--apricot-wash);
+  color: var(--rust);
+  border-color: transparent;
+}
+
+.ichimoku-verdict {
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.ichimoku-verdict.is-up {
+  background: var(--red-bg);
+  color: var(--red);
+}
+.ichimoku-verdict.is-down {
+  background: var(--green-bg);
+  color: var(--green);
+}
+.ichimoku-verdict.is-flat {
+  background: var(--fog);
+  color: var(--text-muted);
 }
 
 /* 分钟周期与日/周/月之间的分隔线 */

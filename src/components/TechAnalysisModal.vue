@@ -6,6 +6,7 @@ import {
 } from "../composables/useTechIndicators";
 import IndicatorCard from "./IndicatorCard.vue";
 import { periodNotice } from "../utils/klinePeriod.js";
+import { ichimoku, ichimokuBias } from "../utils/ichimoku.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -93,6 +94,77 @@ const indicators = computed(() => {
     rsi: latestRSI,
   };
 });
+
+// ---- 一目均衡表（9/26/52，先行带前移 26、迟行线后移 26；按当前周期根数计算） ----
+const ichimokuData = computed(() => {
+  const bars = props.klineData;
+  if (!bars || bars.length === 0) return null;
+  return ichimoku(bars);
+});
+
+const ichimokuRows = computed(() => {
+  const d = ichimokuData.value;
+  if (!d) return [];
+  const f = (v) => (v == null ? "--" : v.toFixed(2));
+  return [
+    { label: "转换线", value: f(d.latest.tenkan) },
+    { label: "基准线", value: f(d.latest.kijun) },
+    { label: "先行带A", value: f(d.latest.senkouA) },
+    { label: "先行带B", value: f(d.latest.senkouB) },
+    { label: "云上沿", value: f(d.cloud.upper) },
+    { label: "云下沿", value: f(d.cloud.lower) },
+  ];
+});
+
+const ichimokuBiasData = computed(() => ichimokuBias(ichimokuData.value));
+
+// 直接给结论：看多 / 看空 / 中性（形态倾向，不是买卖建议）
+const ichimokuVerdict = computed(() => {
+  const b = ichimokuBiasData.value;
+  if (!b) return null;
+  const cls = b.verdict === "看多" ? "signal-up" : b.verdict === "看空" ? "signal-down" : "signal-none";
+  return { text: b.verdict, cls };
+});
+
+const ichimokuStatus = computed(() => {
+  const d = ichimokuData.value;
+  if (!d) return null;
+  const map = {
+    above: { text: "价格在云上", cls: "signal-up" },
+    below: { text: "价格在云下", cls: "signal-down" },
+    inside: { text: "价格在云中", cls: "signal-none" },
+  };
+  return map[d.cloud.position] || { text: "云不足", cls: "signal-none" };
+});
+
+const ichimokuAlignment = computed(() => {
+  const d = ichimokuData.value;
+  if (!d) return null;
+  if (d.threeRoles.bullish) return { text: "三役好転", cls: "signal-up" };
+  if (d.threeRoles.bearish) return { text: "三役逆転", cls: "signal-down" };
+  return { text: "多空混合", cls: "signal-none" };
+});
+
+const ichimokuDetail = computed(() => {
+  const d = ichimokuData.value;
+  if (!d) return "";
+  const p = d.periods;
+  const base = `参数 ${p.tenkan}/${p.kijun}/${p.spanB}（按 K 线根数，随当前周期）：先行带前移 ${p.displacement} 根、迟行线后移 ${p.displacement} 根；三役 = 转换线在基准线上 + 迟行在 ${p.displacement} 根前收盘上 + 价格在云上。`;
+  if (!d.ready) {
+    const need = p.spanB + p.displacement;
+    return `K 线不足（完整成云需 ≥ ${need} 根，当前 ${props.klineData?.length ?? 0} 根），暂不判定多空。${base}`;
+  }
+  const b = ichimokuBiasData.value;
+  const tk = d.tk.tenkanAbove ? "转换线在基准线上" : "转换线在基准线下";
+  const chikou = d.chikou.above ? "迟行在 26 根前收盘上" : "迟行在 26 根前收盘下";
+  const tone = b.verdict === "中性" ? "多空信号不一致" : `偏${b.verdict === "看多" ? "多" : "空"}`;
+  return `综合倾向：<b>${b.verdict}</b>（${tone}，四项中偏多 ${b.bullCount} / 偏空 ${b.bearCount}）。${tk}，${chikou}，价格在${cloudPositionText(d.cloud.position)}，${d.cloud.bullish ? "阳云" : "阴云"}。${base}`;
+});
+
+/** 云位置文字（供 detail 使用） */
+function cloudPositionText(position) {
+  return position === "above" ? "云上" : position === "below" ? "云下" : position === "inside" ? "云中" : "--";
+}
 
 // ---- 格式化 ----
 function fmt(v, d = 2) {
@@ -244,6 +316,18 @@ const rsiDetail = computed(() => {
                 :detail="rsiDetail"
               />
             </div>
+
+            <!-- 一目均衡表（全宽） -->
+            <IndicatorCard
+              title="一目均衡表"
+              accent="var(--accent-amber)"
+              layout="grid"
+              :rows="ichimokuRows"
+              :signal="ichimokuVerdict"
+              :status="ichimokuStatus"
+              :alignment="ichimokuAlignment"
+              :detail="ichimokuDetail"
+            />
           </template>
         </div>
       </div>

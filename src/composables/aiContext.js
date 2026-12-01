@@ -108,7 +108,7 @@ export function serializeContext(contextData) {
   // 预计算技术指标（MACD/KDJ/RSI/WR 最新值与信号，系统计算避免模型手算出错）
   if (contextData.indicators) {
     parts.push(
-      `## 预计算技术指标（${pLabel}口径，系统计算，直接引用，无需自行计算；禁止把 ${pLabel} 指标描述成日线指标）\n${JSON.stringify(contextData.indicators, null, 2)}\n（WR 为国际 %R 负值口径，−100 ~ 0：越接近 0 越超买，越接近 −100 越超卖。）`
+      `## 预计算技术指标（${pLabel}口径，系统计算，直接引用，无需自行计算；禁止把 ${pLabel} 指标描述成日线指标）\n${JSON.stringify(contextData.indicators, null, 2)}\n（WR 为国际 %R 负值口径，−100 ~ 0：越接近 0 越超买，越接近 −100 越超卖。若含「一目均衡表」：参数 9/26/52 均按 K 线根数而非交易日；先行带前移 26 根、迟行线后移 26 根；「倾向」= 系统按四项（价格与云·转换线vs基准线·迟行vs26根前收盘·云色）汇总的看多/看空/中性，属形态倾向、不是买卖建议；云位置/三役亦按 ${pLabel} 口径。）`
     );
   }
 

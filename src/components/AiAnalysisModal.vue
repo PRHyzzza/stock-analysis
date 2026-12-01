@@ -7,6 +7,7 @@ import AiChatFooter from "./ai/AiChatFooter.vue";
 import AiModelControls from "./ai/AiModelControls.vue";
 import { calcChipDistribution, chipOptionsFromQuote } from "../composables/useChipDistribution";
 import { calcMACD, calcKDJ, calcRSI, calcWR, calcMATrend, getCrossSignal } from "../composables/useTechIndicators";
+import { ichimoku, ichimokuBias, cloudPositionLabel } from "../utils/ichimoku.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -116,7 +117,7 @@ function calcIndicators(klineData) {
   const wrArr = calcWR(klineData);
   const ma = calcMATrend(closes);
   const round2 = (v) => (v == null ? null : Math.round(v * 100) / 100);
-  return {
+  const result = {
     均线: Object.fromEntries(Object.entries(ma).map(([k, v]) => [`MA${k}`, round2(v)])),
     MACD: macdArr.length
       ? { DIF: round2(macdArr[macdArr.length - 1].dif), DEA: round2(macdArr[macdArr.length - 1].dea), 柱: round2(macdArr[macdArr.length - 1].macd), 信号: getCrossSignal(macdArr, "dif", "dea") || "无" }
@@ -127,6 +128,26 @@ function calcIndicators(klineData) {
     RSI14: rsiArr.length ? round2(rsiArr[rsiArr.length - 1]) : null,
     WR14: wrArr.length ? round2(wrArr[wrArr.length - 1]) : null,
   };
+  // 一目均衡表：仅当完整成云（≥ spanB+displacement 根）时才注入，避免把缺云状态喂给模型
+  const ichi = ichimoku(klineData);
+  if (ichi.ready) {
+    const bias = ichimokuBias(ichi);
+    result.一目均衡表 = {
+      参数: `${ichi.periods.tenkan}/${ichi.periods.kijun}/${ichi.periods.spanB}`,
+      倾向: bias.verdict, // 看多 / 看空 / 中性（形态倾向，非买卖建议）
+      偏多项: bias.bullCount,
+      偏空项: bias.bearCount,
+      转换线: round2(ichi.latest.tenkan),
+      基准线: round2(ichi.latest.kijun),
+      先行带A: round2(ichi.latest.senkouA),
+      先行带B: round2(ichi.latest.senkouB),
+      云位置: cloudPositionLabel(ichi.cloud.position),
+      转换线与基准线: ichi.tk.tenkanAbove ? "转换线在上" : "基准线在上",
+      迟行线与26根前收盘: ichi.chikou.above ? "迟行在上" : "迟行在下",
+      三役: ichi.threeRoles.bullish ? "三役好転（多）" : ichi.threeRoles.bearish ? "三役逆転（空）" : "多空混合",
+    };
+  }
+  return result;
 }
 
 function handleClear() {
