@@ -110,6 +110,7 @@ pub fn run() {
             commands::get_stock_quote,
             commands::get_stock_quotes_batch,
             commands::get_market_indices,
+            commands::get_usd_hsi_compare,
             commands::search_stocks,
             commands::get_stock_money_flow,
             commands::get_stock_money_flow_history,

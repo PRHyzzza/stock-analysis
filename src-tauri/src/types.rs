@@ -226,6 +226,27 @@ pub struct SectorStrength {
     pub by_stock: Vec<StockSectors>,
 }
 
+/// 单日「日期 + 收盘/点位」序列项（用于跨市场走势对比，如恒指 vs 美元兑人民币）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DateClose {
+    /// YYYY-MM-DD
+    pub date: String,
+    pub close: f64,
+}
+
+/// 美元指数 vs 恒生指数 对比序列（两条独立日线，对齐在前端做）
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CompareSeries {
+    /// 恒生指数日线（收盘点位，升序）
+    pub hsi: Vec<DateClose>,
+    /// 美元指数日线（美联储广义贸易加权美元指数 DTWEXBGS，升序）
+    pub usd: Vec<DateClose>,
+    /// 数据就绪时间（毫秒）
+    pub fetched_at: i64,
+}
+
 /// 写入本地历史库的提醒事件（通知成功发送后回传）
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]

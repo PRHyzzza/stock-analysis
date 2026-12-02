@@ -21,7 +21,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai"]);
+defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai", "open-compare"]);
 </script>
 
 <template>
@@ -96,6 +96,13 @@ defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-se
             <path d="M3 14c0-2.8 2.24-5 5-5s5 2.2 5 5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
           </svg>
           <span class="label">画像</span>
+        </button>
+        <button class="tool-btn" aria-label="美元恒生对比" title="美元 / 恒生 走势对比" @click="$emit('open-compare')">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 12 6 7l2.5 2L12 4l2 1.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M2 14h12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
+          </svg>
+          <span class="label">对比</span>
         </button>
       </div>
 

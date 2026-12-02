@@ -15,6 +15,7 @@ import AiAnalysisModal from "./components/AiAnalysisModal.vue";
 import GlobalAiModal from "./components/GlobalAiModal.vue";
 import ChipDistribution from "./components/ChipDistribution.vue";
 import BacktestModal from "./components/BacktestModal.vue";
+import CompareModal from "./components/CompareModal.vue";
 import PositionModal from "./components/PositionModal.vue";
 import PaperTradingModal from "./components/PaperTradingModal.vue";
 import ProfileModal from "./components/ProfileModal.vue";
@@ -146,6 +147,11 @@ function closeChipModal() { showChipModal.value = false; }
 const showBacktestModal = ref(false);
 function openBacktestModal() { showBacktestModal.value = true; }
 function closeBacktestModal() { showBacktestModal.value = false; }
+
+// ---- 美元 / 恒生 走势对比弹窗 ----
+const showCompareModal = ref(false);
+function openCompareModal() { showCompareModal.value = true; }
+function closeCompareModal() { showCompareModal.value = false; }
 
 // ---- 持仓弹窗 ----
 const showPositionsModal = ref(false);
@@ -687,6 +693,7 @@ onUnmounted(() => {
       @open-settings="openSettingsModal"
       @open-global-ai="openGlobalAiModal"
       @open-iwencai="openIwencaiWindow"
+      @open-compare="openCompareModal"
     />
 
     <!-- 主体区域: 左-列表 | 右-详情 -->
@@ -806,6 +813,12 @@ onUnmounted(() => {
       :show="showBacktestModal"
       :stock="selectedStock"
       @close="closeBacktestModal"
+    />
+
+    <!-- 美元 / 恒生 走势对比弹窗 -->
+    <CompareModal
+      :show="showCompareModal"
+      @close="closeCompareModal"
     />
 
     <!-- 持仓弹窗 -->

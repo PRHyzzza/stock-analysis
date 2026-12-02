@@ -1,14 +1,15 @@
 use crate::api::{
-    call_llm as call_llm_api, fetch_hot_list, fetch_index_quote, fetch_industry_analysis,
-    fetch_industry_name, fetch_intraday_data, fetch_kline_data, fetch_money_flow,
-    fetch_money_flow_eastmoney, fetch_money_flow_history, fetch_search_results, fetch_stock_quote,
-    fetch_stock_quotes_batch, fetch_trading_days, fuyao, parse_industry_analysis,
+    call_llm as call_llm_api, fetch_hot_list, fetch_index_daily_range, fetch_index_quote,
+    fetch_industry_analysis, fetch_industry_name, fetch_intraday_data, fetch_kline_data,
+    fetch_money_flow, fetch_money_flow_eastmoney, fetch_money_flow_history, fetch_search_results,
+    fetch_stock_quote, fetch_stock_quotes_batch, fetch_trading_days, fetch_usd_index_history, fuyao,
+    parse_industry_analysis,
 };
 use crate::db;
 use crate::types::{
-    AlertEventInput, AuctionOpportunities, DbStats, HotListData, IndustryData, IntradayData,
-    KlineItem, LimitUpLadder, MarketIndex, MarketSentiment, MoneyFlow, MoneyFlowHistoryItem,
-    SearchResult, SectorStrength, StockQuote, UpdateInfo,
+    AlertEventInput, AuctionOpportunities, CompareSeries, DateClose, DbStats, HotListData,
+    IndustryData, IntradayData, KlineItem, LimitUpLadder, MarketIndex, MarketSentiment, MoneyFlow,
+    MoneyFlowHistoryItem, SearchResult, SectorStrength, StockQuote, UpdateInfo,
 };
 use std::fs;
 use tauri::Manager;
@@ -282,6 +283,28 @@ pub async fn get_market_indices() -> Result<Vec<MarketIndex>, String> {
         }
     }
     Ok(out)
+}
+
+/// 美元指数 vs 恒生指数 对比序列：恒指走腾讯 `hkHSI` 日线，美元走 FRED `DTWEXBGS`。
+/// `from`/`to` 为 `YYYY-MM-DD`（区间 1/2/3/5/10 年由前端换算）。
+/// 两路并行拉取，任一失败即整体报错（对比图缺一条线没有意义），前端保留旧图并标 stale。
+#[tauri::command]
+pub async fn get_usd_hsi_compare(from: String, to: String) -> Result<CompareSeries, String> {
+    let (hsi_res, usd_res) = tokio::join!(
+        fetch_index_daily_range("hkHSI", &from, &to),
+        fetch_usd_index_history(&from, &to),
+    );
+    let hsi_items = hsi_res?;
+    let usd = usd_res?;
+    let hsi: Vec<DateClose> = hsi_items
+        .into_iter()
+        .map(|k| DateClose { date: k.date, close: k.close })
+        .collect();
+    let fetched_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    Ok(CompareSeries { hsi, usd, fetched_at })
 }
 
 /// 批量获取多只股票实时行情（腾讯批量接口，A 股一次请求，港股逐只）

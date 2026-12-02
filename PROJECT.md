@@ -16,8 +16,8 @@ stock-analysis/
 │   ├── composables/            32 个（§3.1）
 │   ├── skills/                 11 skill / 17 工具（§3.2）
 │   ├── prompts/                system-prompt.md（AI 提示词模板，§3.4）
-│   └── utils/                  format（数值/涨跌色/千分位统一入口）/ market（市场与代码判定唯一入口 isHKCode·isBJCode·inferMarket）/ marketTime（交易日历+连续竞价时段+盘后固定价格交易 15:05-15:30，§7.35）/ limit（涨跌停按板块，ST 与所属板块一致、无需名称）/ refreshInterval（轮询降频唯一入口，§7.29）/ indicators（EMA 等指标统一预热口径）/ ichimoku（一目均衡表：转换线·基准线·先行带A/B·迟行线，9-26-52，先行带前移 26 根、迟行线后移 26 根，产出云上下沿·价格云位置·TK 交叉·迟行关系·三役判定，纯函数，供技术分析弹窗与 AI 注入共用）/ hkHolidays（港股公众假期表）/ notify / klineCache / klinePeriod（K线周期口径唯一真源）/ history（本地历史库落库）/ paperFees（模拟盘费用：佣金万2.5、最低5元、印花税卖出0.05%、过户费双向）/ paperRules（模拟盘交易规则：最小下单单位按板块、涨跌停价、可成交判定、连续竞价成交价=最新价±滑点、盘后固定收盘价）/ paperEngine（手动模拟盘引擎：下单预校验+即时成交+记账，费用/手数/T+1/涨跌停/停牌/净值/盘后固定价 session，FIFO 批次与平仓配对，账户 v1→v2 迁移，§7.35）/ paperReview（复盘统计：FIFO 归因按持有期·战法·参考分，隔夜缺口）/ fuyao（前端侧同花顺 Key 取值：`getFuyaoKey` / `withFuyaoKey`，命令需 Key 时统一从这里取，禁止各调用点自己读 localStorage） / scoreMath（打分体系共用 clamp/round1/分段插值/ATR，避免 paperScore 与 paperPatterns 各写一份）/ marketSentiment（短线情绪与题材：封板率/涨跌停/连板高度→0-100 情绪分 + 环境系数 0.90-1.10；个股所属板块最强涨幅→题材加成 0-8；通用概念黑名单，§7.35）/ paperScore（模拟盘选股打分：趋势/位置/动量/量能/MACD/RSI 六因子满分 100，因子用分段线性连续计分（动量优先用相对强度：传 `context.benchRet20Pct` 时按「20 日涨幅 − 基准同期涨幅」计分，缺省回退绝对涨幅）；另叠加追高（偏离 MA20 >8% 或 5 日涨幅 >5% 起扣，上限 16）·波动·放量滞涨·长上影风险扣分（合计 ≤30），K 线不足 60 根不打分，§7.35）/ paperPatterns（模拟盘战法识别：趋势跟随·一进二·突破缩量·低吸放量，日线可判、纯逻辑，命中 ≥2 个给共振加成，§7.35） / hotSelect（模拟盘自选第二套评分：热榜口径 13 因子加权上限 140，题材 0–8 先加、情绪 0.90–1.10 后乘，缺失因子不补 0，纯函数，§7.38） / eventSignals（短线事件：连板晋级率（分母只算有次日结果的样本）与竞价异动归组，§7.35）
-├── scripts/                    本地诊断与 node:test 用例（diagnose-intraday / indicator-tightness.test / trap-signals.test / paper-engine.test / paper-score.test / paper-patterns.test / paper-review.test / market-time.test / iwencai-pool.test / market-sentiment.test / event-signals.test / ichimoku.test，`pnpm test`）
+│   └── utils/                  format（数值/涨跌色/千分位统一入口）/ market（市场与代码判定唯一入口 isHKCode·isBJCode·inferMarket）/ marketTime（交易日历+连续竞价时段+盘后固定价格交易 15:05-15:30，§7.35）/ limit（涨跌停按板块，ST 与所属板块一致、无需名称）/ refreshInterval（轮询降频唯一入口，§7.29）/ indicators（EMA 等指标统一预热口径）/ ichimoku（一目均衡表：转换线·基准线·先行带A/B·迟行线，9-26-52，先行带前移 26 根、迟行线后移 26 根，产出云上下沿·价格云位置·TK 交叉·迟行关系·三役判定，纯函数，供技术分析弹窗与 AI 注入共用）/ hkHolidays（港股公众假期表）/ notify / klineCache / klinePeriod（K线周期口径唯一真源）/ history（本地历史库落库）/ paperFees（模拟盘费用：佣金万2.5、最低5元、印花税卖出0.05%、过户费双向）/ paperRules（模拟盘交易规则：最小下单单位按板块、涨跌停价、可成交判定、连续竞价成交价=最新价±滑点、盘后固定收盘价）/ paperEngine（手动模拟盘引擎：下单预校验+即时成交+记账，费用/手数/T+1/涨跌停/停牌/净值/盘后固定价 session，FIFO 批次与平仓配对，账户 v1→v2 迁移，§7.35）/ paperReview（复盘统计：FIFO 归因按持有期·战法·参考分，隔夜缺口）/ fuyao（前端侧同花顺 Key 取值：`getFuyaoKey` / `withFuyaoKey`，命令需 Key 时统一从这里取，禁止各调用点自己读 localStorage） / scoreMath（打分体系共用 clamp/round1/分段插值/ATR，避免 paperScore 与 paperPatterns 各写一份）/ marketSentiment（短线情绪与题材：封板率/涨跌停/连板高度→0-100 情绪分 + 环境系数 0.90-1.10；个股所属板块最强涨幅→题材加成 0-8；通用概念黑名单，§7.35）/ paperScore（模拟盘选股打分：趋势/位置/动量/量能/MACD/RSI 六因子满分 100，因子用分段线性连续计分（动量优先用相对强度：传 `context.benchRet20Pct` 时按「20 日涨幅 − 基准同期涨幅」计分，缺省回退绝对涨幅）；另叠加追高（偏离 MA20 >8% 或 5 日涨幅 >5% 起扣，上限 16）·波动·放量滞涨·长上影风险扣分（合计 ≤30），K 线不足 60 根不打分，§7.35）/ paperPatterns（模拟盘战法识别：趋势跟随·一进二·突破缩量·低吸放量，日线可判、纯逻辑，命中 ≥2 个给共振加成，§7.35） / hotSelect（模拟盘自选第二套评分：热榜口径 13 因子加权上限 140，题材 0–8 先加、情绪 0.90–1.10 后乘，缺失因子不补 0，纯函数，§7.38） / eventSignals（短线事件：连板晋级率（分母只算有次日结果的样本）与竞价异动归组，§7.35） / compareSeries（美元指数 vs 恒生走势对比纯函数：alignByDate 共同交易日对齐 / rebaseTo100 重基 / pctReturns + rollingCorrelation 日收益率滚动相关 / rangeToParams 区间换算，供对比弹窗用）
+├── scripts/                    本地诊断与 node:test 用例（diagnose-intraday / indicator-tightness.test / trap-signals.test / paper-engine.test / paper-score.test / paper-patterns.test / paper-review.test / market-time.test / iwencai-pool.test / market-sentiment.test / event-signals.test / ichimoku.test / compare-series.test，`pnpm test`）
 ├── .github/
 │   ├── workflows/ci.yml         CI：pnpm build + pnpm test + cargo test（PR/push 自动跑）
 │   └── copilot-instructions.md  Copilot 摘要（细节以本文档为准）
@@ -25,16 +25,16 @@ stock-analysis/
 │   ├── .cargo/config.toml      USTC sparse 镜像（勿删）
 │   ├── capabilities/           default.json 窗口权限：main/mini/iwencai
 │   └── src/
-│       ├── commands.rs         30 个命令（§4.1）
+│       ├── commands.rs         31 个命令（§4.1）
 │       ├── db.rs               本地历史库（SQLite / rusqlite，§4.4）
 │       ├── types.rs / helpers.rs（代码转换 §4.3）
-│       └── api/                tencent / eastmoney / hotlist / calendar / llm / web / iwencai
+│       └── api/                tencent / eastmoney / hotlist / calendar / llm / web / iwencai / fx
 └── public/
 ```
 
 ## 2. 数据流
 
-App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 腾讯 GBK / eastmoney 东财 / hotlist 同花顺 / calendar 同花顺交易日历 / llm DeepSeek SSE / web 搜索+抓取 / iwencai 问财）
+App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 腾讯 GBK / eastmoney 东财 / hotlist 同花顺 / calendar 同花顺交易日历 / llm DeepSeek SSE / web 搜索+抓取 / iwencai 问财 / fx 汇率）
 
 模式：每个 composable 返回 `{ data, loading, load(), ... }`，App.vue 统一调用、props 下发。
 
@@ -42,7 +42,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 3. 前端模块
 
-### 3.1 Composables（32 个）
+### 3.1 Composables（33 个）
 
 **数据加载**（`useKlineData`/`useIntradayData`/`useStockSearch`/`useIndustryData` 用请求序号防竞态；`useMoneyFlow` 用选中态比对）：
 
@@ -53,6 +53,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useKlineData` / `useIntradayData` | K线周期 / 分时（另返回 `fetchedAt`/`stale` 供新鲜度角标；换标的清空、刷新失败保留旧数据见 §7.16） | `get_stock_kline` / `get_stock_intraday` |
 | `useMoneyFlow` | 资金流向 + 近 30 日历史（2min 节流） | `get_stock_money_flow(_history)` |
 | `useIndustryData` / `useMarketIndices` | 行业 / 指数 | `get_stock_industry` / `get_market_indices` |
+| `useUsdHsiCompare` | 美元指数 vs 恒指对比（弹窗用，打开拉一次不轮询、切区间带 `requestSeq` 竞态守卫、刷新失败保留旧图置 `stale`） | `get_usd_hsi_compare` |
 | `useAiAnalysis` | AI 对话：Agent 循环 10 轮上限、流式切股代际守卫、@代码引用、注入预计算指标 | `call_llm(_stream)` |
 | `usePositions` / `useUserProfile` | 持仓+盈亏（港股汇率换算）/ 画像读写 | `get_fx_rate` / `read_save_user_profile` |
 | `usePositionAlerts` | 持仓止损/止盈提醒（**单例**，§7.12）：每股票每日每类型一次、仅交易时段、跨日重置内部基线 | 无（复用 `notify.js`） |
@@ -91,6 +92,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 - **三套通知**（自选/均线/价格，共用 `utils/marketTime.js` + `notify.js` + `klineCache.js`）: 每股票每日每类型一次、仅交易时段、跨日重置快照防隔夜跳空误报；价格提醒支持突破/跌破目标价 + 放量条件，一次性/每日模式；均线/价格提醒为单例（§7.12）
 - **持仓止损/止盈提醒**: `usePositionAlerts.js` — 按持仓成本价算涨跌幅，触及阈值即发系统通知（闭区间）；每股票每日每类型一次、仅交易时段；权限被拒时不标记已通知，以便恢复后重试；单例（§7.12）
 - **资金流向可视化**: `MoneyFlowModal` — 当日 5 档快照 + 近 30 日主力净流入柱状图（东财 push2his，万元）
+- **美元/恒生走势对比**: `CompareModal.vue` + `useUsdHsiCompare.js` + `utils/compareSeries.js` — 顶部「对比」入口。恒指日线走腾讯 `hkHSI`（`fetch_index_kline`，绕开 `normalize_code` 剥 `hk` 前缀会错成 `szHSI` 的坑）、美元指数走 FRED `DTWEXBGS`（美联储广义贸易加权美元指数，非 ICE 的 DXY 本体，但走势高度一致；因对比图重基 100，绝对值无所谓）；两条线取**共同交易日**对齐后**重基 100** 双线叠加（量级差太远，同轴直接叠无意义），另给 60 日**日收益率**滚动相关系数；不插值、来源与对齐口径在弹窗内披露。区间 1/2/3/5/10 年，全程日线（腾讯单次约 2000 根上限，10 年由 `fetch_index_daily_range` 按 ≤5 年窗口分段取齐后合并去重），纯函数见 `compareSeries.js`（配 `scripts/compare-series.test.mjs`）
 - **本地历史库**: `db.rs`（rusqlite bundled，WAL，`app_data_dir/stock-analysis.db`）——落库全部走旁路（§7.18）；表结构 / 保留期 / 日期口径见 §4.4
 - **信号回测面板**: `BacktestModal.vue` + `useSignalBacktest.js` — 19 条日线规则分三组（超短线：首板涨停、连板、跳空高开缺口、长下影锤子线、阳包阴反包、缩量回踩 MA5、5 日新高、三连阴后首阳、逼近涨停；趋势：MA5×MA10 / MA5×MA20 金叉、多头排列、MACD 金叉与零轴上金叉、KDJ 低位金叉、RSI 上穿 30、突破前 60 根最近阻力；量价：放量上涨、连续三日放量）× 6 持有期（1/3/5/10/20/30 日），非重叠交易统计胜率 / Wilson 95% 下界 / 平均收益 / 超额 / 浮盈浮亏 / 盈亏比 / 最大回撤；工具栏可按类别筛选并显示当前持有期的基准（不看信号、逐日买入持有 N 日）；样本 <10 笔标「样本不足」；顶部另有**当前状态**区（截至 `asOf` 末根 K 线，按「现在成立 / 近 10 日内出现过 / 当前不成立」分组，只含上述 19 条可回测规则），口径与标注要求见 §7.19
 - **模拟盘（手动交易）**: `PaperTradingModal.vue` + `usePaperAccount.js` + `utils/paperEngine.js` / `paperRules.js` / `paperFees.js` / `paperScore.js` / `paperPatterns.js` — 你在「总览」输入代码（或从持仓/自选点买卖）→ 连续竞价按**下单那一刻的最新价 ± 滑点**即时成交、盘后固定价格交易按**当日收盘价**（固定、无滑点）成交 → 记账（现金/持仓/成交/净值快照）。**没有自动选股、没有委托队列、没有定时任务、没有自动止盈止损**。校验：只在连续竞价（9:30-11:30 / 13:00-15:00）或盘后固定价格交易（15:05-15:30，2026-07-06 新规；沪深全部 A 股适用，北交所实施时间待通知、港股不适用）可下单、涨停不买跌停不卖、最小下单单位按板块、A 股 T+1（当日买入锁定）、全额费用（佣金万2.5 最低 5 元 + 印花税卖出 0.05% + 过户费双向 0.001%）。6 因子打分 + 风险扣分 + 5 战法识别（趋势跟随 / 一进二 / 突破缩量 / 低吸放量 / 一夜持股）保留为**参考信息**，不参与任何成交判定。另有：自选页按天批量打**两套分**（串行、当天缓存、可一键重算、可按任一评分排序）：①参考分 = 6 因子 − 风险扣分 + 战法共振 + 题材加成，最后乘市场情绪系数；②选股分 = 热榜口径 13 因子加权（上限 140，题材先加、情绪后乘，`utils/hotSelect.js`，§7.38）、市场情绪卡（封板率 / 涨停 / 跌停 / 最高连板 / 炸板率 + 涨停题材 Top6，§7.35 情绪口径）、自选勾选批量移出（表头全选/半选态、两段式确认、`removeFromPoolBatch` 一次持久化）、复盘页（FIFO 归因按持有期/战法/参考分 + 隔夜缺口）、账本 JSON 导出导入、持仓「今日盈亏」列、大额买入二次确认、按金额下单。账户与自选池是 localStorage 单例。引擎是纯函数（可单测），口径见 §7.35
@@ -121,13 +123,14 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 4. Rust 后端
 
-### 4.1 Tauri 命令（30 个）
+### 4.1 Tauri 命令（31 个）
 
 | 命令 | 数据源 | 说明 |
 |------|--------|------|
 | `get_stock_quote(s_batch)` / `get_stock_intraday` | Tencent | 行情 / 批量（A 股 50 只/批，港股 `buffer_unordered(4)` 并发但**按输入下标保序回填**，单批失败不再丢整批）/ K线（日周月+分钟，§4.2；可选 `limit` 夹到 1..=1000、默认 120、分钟线再 `min(320)`；`period` 走白名单，未知值不再静默落 `qfqday`）/ 分时 |
 | `get_stock_money_flow(_history)` | Tencent → 东财备选 | 资金 5 档 / 近 N 日历史（默认 30，万元，升序勿反转；双数据源 §7.4） |
 | `get_stock_industry` / `get_market_indices` | 东财 / Tencent | 行业（港股空）/ 六大指数（上证/深证/创业板/沪深300/科创50/中证500，失败兜底真实名称） |
+| `get_usd_hsi_compare(from,to)` | Tencent(`hkHSI`) + FRED | 美元指数 vs 恒指日线对比序列（恒指 `hkHSI` 日线经 `fetch_index_daily_range` 分段取齐，+ 美元指数 `DTWEXBGS`，均升序；前端负责对齐/重基），两路并行、任一失败即报错 |
 | `get_stock_kline` | Fuyao（有 Key，日/周/月）→ Tencent（分钟 K 与降级） | 前复权日 K 最长 10 年；周/月由日 K 本地聚合（周标签=该周最后一个交易日）；分钟 K 官方不提供，恒走腾讯 |
 | `search_stocks` / `get_hot_list` | Fuyao（有 Key）→ Tencent / 10jqka | 检索返回规范 thscode+交易所（沪深北可区分）；热榜走官方日榜并用批量快照补涨跌幅，失败回退抓 10jqka |
 | `get_trading_calendar` | 同花顺 Fuyao | A 股交易日历（近一年，`yyyy-MM-dd` 升序；需 `X-api-key`，无 Key 报 `[NO_API_KEY]`） |
@@ -154,6 +157,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `hotlist.rs` | UTF-8 | JSON API |
 | `calendar.rs` | UTF-8 | 同花顺 Fuyao：需 `X-api-key`；**无参数**，固定返回 `[今日-1年, 今日]` 交易日（`yyyyMMdd` → 转 `yyyy-MM-dd` 升序去重）；**仅 A 股，无港股**；业务错误走 HTTP 200 + `code≠0`（2001 无 Key / 2003 无权限 / 4001 限流） |
 | `fuyao.rs` | UTF-8 | 同花顺官方 REST（`https://fuyao.aicubes.cn`，需 `X-api-key`）：标的检索 / 历史日 K（仅 `1d`，周月**本地聚合**）/ 热榜。**单位约定**：`volume` 股→手（÷100）；`KlineItem.turnover` 恒 0（不引入第二套成交额单位）；快照不返回 `name`/换手率/PE/振幅，故实时行情**不**走 Fuyao。业务错误码 2001/2003/4001 与 `calendar.rs` 同口径 |
+| `fx.rs` | UTF-8 | FRED（`https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTWEXBGS&cosd=&coed=`，免费无 Key）：美元指数（美联储广义贸易加权美元指数）历史日线，CSV `observation_date,DTWEXBGS`；空值/`.` 跳过不写 0。数据约滞后 1–3 个交易日，与恒指按**共同交易日**对齐、不插值。DXY 官方历史日线免费源实测都不稳（Sina 只有 2019 旧合约 / 东财被墙 / Yahoo·Stooq 反爬），故用此口径（重基 100 后与 DXY 形态一致）。**FRED 前有 WAF，只放行 curl/wget 类 UA**：浏览器 UA（含应用默认 `Mozilla/5.0 (Windows...)`）、自定义/空 UA 都会被挂起直到 15s 超时（表现为 `error sending request`）——故该请求单独把 `User-Agent` 覆盖为 `curl/8.7.1`，并对连接抖动重试 3 次 |
 
 ### 4.3 代码转换 (helpers.rs)
 
