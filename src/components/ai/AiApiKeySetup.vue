@@ -116,7 +116,7 @@ const emit = defineEmits(["save", "update:apiKeyInput"]);
 }
 
 .btn-save-key:hover:not(:disabled) {
-  background: #2a2d31;
+  background: var(--ink-deep);
 }
 
 .btn-save-key:active:not(:disabled) {

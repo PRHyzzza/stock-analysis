@@ -2,6 +2,11 @@
 import { ref, computed, watch, onMounted, onUnmounted, nextTick } from "vue";
 import { createChart, ColorType, LineSeries, HistogramSeries, AreaSeries, createSeriesMarkers } from "lightweight-charts";
 import { getLimitPct } from "../utils/limit";
+import {
+  UP, DOWN, MARKER, OPEN_COLOR, VWAP_COLOR, PREV_CLOSE,
+  CHART_BG, CHART_TEXT, CHART_GRID, CHART_BORDER,
+  CHART_CROSSHAIR, CHART_CROSSHAIR_LABEL, CHART_BORDER_BASE, fadeColor,
+} from "../utils/chartTheme.js";
 import { usePositions } from "../composables/usePositions.js";
 import DataFreshness from "./DataFreshness.vue";
 
@@ -76,7 +81,7 @@ function updateCostLine(priceData) {
     } else {
       costLine = priceLineSeries.createPriceLine({
         price: cost,
-        color: "#f0b429",
+        color: MARKER,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -101,26 +106,26 @@ function initChart() {
     width: chartContainer.value.clientWidth,
     height: chartContainer.value.clientHeight,
     layout: {
-      background: { type: ColorType.Solid, color: "#ffffff" },
-      textColor: "#777b86",
+      background: { type: ColorType.Solid, color: CHART_BG },
+      textColor: CHART_TEXT,
       fontSize: 11,
       attributionLogo: false,
     },
     grid: {
-      vertLines: { color: "rgba(163, 166, 175, 0.12)" },
-      horzLines: { color: "rgba(163, 166, 175, 0.12)" },
+      vertLines: { color: CHART_GRID },
+      horzLines: { color: CHART_GRID },
     },
     crosshair: {
       mode: 0,
-      vertLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
-      horzLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
+      vertLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
+      horzLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
     },
     rightPriceScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       scaleMargins: { top: 0.08, bottom: 0.25 },
     },
     timeScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       timeVisible: true,
       secondsVisible: false,
       tickMarkFormatter: (time) => {
@@ -137,9 +142,9 @@ function initChart() {
 
   // 价格区域填充（AreaSeries 填充价格线与图表底部之间）
   areaSeries = chart.addSeries(AreaSeries, {
-    lineColor: "#e74c3c",
-    topColor: "rgba(231, 76, 60, 0.28)",
-    bottomColor: "rgba(39, 174, 96, 0.08)",
+    lineColor: UP,
+    topColor: fadeColor(UP, 0.28),
+    bottomColor: fadeColor(DOWN, 0.08),
     lineWidth: 0,
     priceLineVisible: false,
     lastValueVisible: false,
@@ -149,20 +154,20 @@ function initChart() {
 
   // 价格线（叠加在面积填充上方，用于清晰的走势线）
   priceLineSeries = chart.addSeries(LineSeries, {
-    color: "#e74c3c",
+    color: UP,
     lineWidth: 1.5,
     priceLineVisible: true,
-    priceLineColor: "rgba(163, 166, 175, 0.3)",
+    priceLineColor: fadeColor(CHART_BORDER_BASE, 0.3),
     lastValueVisible: true,
     priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     crosshairMarkerRadius: 4,
-    crosshairMarkerBorderColor: "#e74c3c",
-    crosshairMarkerBackgroundColor: "#ffffff",
+    crosshairMarkerBorderColor: UP,
+    crosshairMarkerBackgroundColor: CHART_BG,
   });
 
   // 均价线
   avgPriceSeries = chart.addSeries(LineSeries, {
-    color: "#9c27b0",
+    color: VWAP_COLOR,
     lineWidth: 1,
     lineStyle: 2,
     priceLineVisible: false,
@@ -173,15 +178,15 @@ function initChart() {
 
   // VWAP 线
   vwapSeries = chart.addSeries(LineSeries, {
-    color: "#2196F3",
+    color: OPEN_COLOR,
     lineWidth: 1,
     lineStyle: 0,
     priceLineVisible: false,
     lastValueVisible: true,
     priceFormat: { type: "price", precision: 2, minMove: 0.01 },
     crosshairMarkerRadius: 3,
-    crosshairMarkerBorderColor: "#2196F3",
-    crosshairMarkerBackgroundColor: "#ffffff",
+    crosshairMarkerBorderColor: OPEN_COLOR,
+    crosshairMarkerBackgroundColor: CHART_BG,
   });
 
   // 成交量
@@ -198,7 +203,7 @@ function initChart() {
   // 昨收基准线（中性灰虚线 — 昨收是参考线非涨跌方向，绿色易误读为"支撑/跌"）
   baseLine = priceLineSeries.createPriceLine({
     price: 0,
-    color: "rgba(128, 134, 142, 0.55)",
+    color: PREV_CLOSE,
     lineWidth: 1,
     lineStyle: 3,
     axisLabelVisible: true,
@@ -209,7 +214,7 @@ function initChart() {
   // 点线/点划线样式，与涨跌停的虚线（lineStyle 2）区分
   openLine = priceLineSeries.createPriceLine({
     price: 0,
-    color: "rgba(52, 152, 219, 0.6)",
+    color: fadeColor(OPEN_COLOR, 0.6),
     lineWidth: 1,
     lineStyle: 3,
     axisLabelVisible: true,
@@ -217,7 +222,7 @@ function initChart() {
   });
   highLine = priceLineSeries.createPriceLine({
     price: 0,
-    color: "rgba(231, 76, 60, 0.6)",
+    color: fadeColor(UP, 0.6),
     lineWidth: 1,
     lineStyle: 1,
     axisLabelVisible: true,
@@ -225,7 +230,7 @@ function initChart() {
   });
   lowLine = priceLineSeries.createPriceLine({
     price: 0,
-    color: "rgba(39, 174, 96, 0.6)",
+    color: fadeColor(DOWN, 0.6),
     lineWidth: 1,
     lineStyle: 1,
     axisLabelVisible: true,
@@ -293,14 +298,14 @@ function updateChartData(intradayData) {
     if (prevPrice === null) {
       // 第一根：与昨收比较
       volColor = item.price >= preClose
-        ? "rgba(231, 76, 60, 0.45)"
-        : "rgba(39, 174, 96, 0.45)";
+        ? fadeColor(UP, 0.45)
+        : fadeColor(DOWN, 0.45);
     } else if (item.price > prevPrice) {
-      volColor = "rgba(231, 76, 60, 0.45)";
+      volColor = fadeColor(UP, 0.45);
     } else if (item.price < prevPrice) {
-      volColor = "rgba(39, 174, 96, 0.45)";
+      volColor = fadeColor(DOWN, 0.45);
     } else {
-      volColor = "rgba(163, 166, 175, 0.35)";
+      volColor = fadeColor(CHART_BORDER_BASE, 0.35);
     }
     prevPrice = item.price;
 
@@ -392,7 +397,7 @@ function updateLimitLines(preClose) {
   if (!limitUpLine) {
     limitUpLine = priceLineSeries.createPriceLine({
       price: upPrice,
-      color: "rgba(231, 76, 60, 0.55)",
+      color: fadeColor(UP, 0.55),
       lineWidth: 1,
       lineStyle: 2, // dashed
       axisLabelVisible: true,
@@ -405,7 +410,7 @@ function updateLimitLines(preClose) {
   if (!limitDownLine) {
     limitDownLine = priceLineSeries.createPriceLine({
       price: downPrice,
-      color: "rgba(39, 174, 96, 0.55)",
+      color: fadeColor(DOWN, 0.55),
       lineWidth: 1,
       lineStyle: 2,
       axisLabelVisible: true,
@@ -665,17 +670,17 @@ onUnmounted(() => {
 }
 
 /* 图例色与 chart 内 series 颜色保持一致（见脚本顶部常量与 createSeries 调用） */
-.price-dot { background: #e74c3c; }
-.avg-dot { background: #9c27b0; }
-.vwap-dot { background: #2196F3; }
-.alert-dot { background: #f39c12; }
-.break-dot { background: #c0392b; }
-.breakdown-dot { background: #1e8449; }
-.up-square { background: #e74c3c; }
-.down-square { background: #27ae60; }
-.open-line { background: rgba(52, 152, 219, 0.7); }
-.high-line { background: rgba(231, 76, 60, 0.7); }
-.low-line { background: rgba(39, 174, 96, 0.7); }
+.price-dot { background: var(--red); }
+.avg-dot { background: var(--chart-vwap); }
+.vwap-dot { background: var(--chart-open); }
+.alert-dot { background: var(--signal-alert); }
+.break-dot { background: var(--signal-break); }
+.breakdown-dot { background: var(--signal-breakdown); }
+.up-square { background: var(--red); }
+.down-square { background: var(--green); }
+.open-line { background: var(--chart-open); }
+.high-line { background: var(--red); }
+.low-line { background: var(--green); }
 
 .intraday-chart-wrap {
   flex: 1;
@@ -704,7 +709,7 @@ onUnmounted(() => {
   justify-content: center;
   gap: 8px;
   color: var(--text-muted);
-  background: rgba(255, 255, 255, 0.85);
+  background: var(--chart-scrim);
   z-index: 10;
   font-size: 13px;
   text-align: center;
@@ -730,10 +735,7 @@ onUnmounted(() => {
   font-size: 13px;
 }
 
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+/* spin 已在 main.css 全局定义 */
 
 /* 信号图例 */
 .legend-sep {

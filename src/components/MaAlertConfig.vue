@@ -6,6 +6,7 @@
  */
 import { computed } from "vue";
 import { useMaAlerts, MA_PERIODS } from "../composables/useMaAlerts.js";
+import { fmtNum } from "../utils/format.js";
 
 const props = defineProps({
   stock: { type: Object, default: null },
@@ -75,8 +76,8 @@ const directionLabel = computed(
             class="hidden-check"
           />
           <span>MA{{ p }}</span>
-          <span v-if="maValues[p]" class="ma-chip-val" :class="posCls(maValues[p])">
-            {{ maValues[p].toFixed(2) }}
+          <span v-if="maValues[p] != null" class="ma-chip-val" :class="posCls(maValues[p])">
+            {{ fmtNum(maValues[p]) }}
           </span>
         </label>
       </div>

@@ -18,6 +18,11 @@ import {
   rollingCorrelation,
   latestCorrelation,
 } from "../utils/compareSeries.js";
+import {
+  CHART_BG, CHART_TEXT, CHART_GRID, CHART_BORDER,
+  CHART_CROSSHAIR, CHART_CROSSHAIR_LABEL, CHART_BORDER_BASE,
+  FLOW_MA, RUST,
+} from "../utils/chartTheme.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -35,7 +40,7 @@ const RANGES = [
 ];
 
 // 两条线用令牌色：rust（恒生）+ accent-violet（美元指数），浅色背景下区分清晰
-const COLORS = { hsi: "#5d2a1a", usd: "#8b5cf6" };
+const COLORS = { hsi: RUST, usd: FLOW_MA };
 
 const chartContainer = ref(null);
 let chart = null;
@@ -85,26 +90,26 @@ function initChart() {
     width: chartContainer.value.clientWidth || 760,
     height: chartContainer.value.clientHeight || 360,
     layout: {
-      background: { type: ColorType.Solid, color: "#ffffff" },
-      textColor: "#777b86",
+      background: { type: ColorType.Solid, color: CHART_BG },
+      textColor: CHART_TEXT,
       fontSize: 11,
       attributionLogo: false,
     },
     grid: {
-      vertLines: { color: "rgba(163, 166, 175, 0.12)" },
-      horzLines: { color: "rgba(163, 166, 175, 0.12)" },
+      vertLines: { color: CHART_GRID },
+      horzLines: { color: CHART_GRID },
     },
     crosshair: {
       mode: 0,
-      vertLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
-      horzLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
+      vertLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
+      horzLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
     },
     rightPriceScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       scaleMargins: { top: 0.12, bottom: 0.12 },
     },
     timeScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       timeVisible: false,
       ticksVisible: true,
       fixLeftEdge: true,
@@ -130,7 +135,7 @@ function initChart() {
   // 100 基准线（重基后的起跑线）
   hsiSeries.createPriceLine({
     price: 100,
-    color: "#a3a6af",
+    color: CHART_BORDER_BASE,
     lineWidth: 1,
     lineStyle: 2,
     axisLabelVisible: true,

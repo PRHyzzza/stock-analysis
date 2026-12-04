@@ -395,15 +395,15 @@ function switchHold(h) {
             </tbody>
           </table>
 
-          <div v-else-if="!loading && !error && !data" class="bt-empty">
-            本地与远端均未取到历史日 K 数据
+          <div v-else-if="!loading && !error && !data" class="state-block">
+            <span class="state-text">本地与远端均未取到历史日 K 数据</span>
           </div>
 
           <div
             v-else-if="!loading && !error && data?.enough && !sortedRows.length"
-            class="bt-empty"
+            class="state-block"
           >
-            该类别下暂无规则或统计
+            <span class="state-text">该类别下暂无规则或统计</span>
           </div>
 
           <p class="bt-note">
@@ -745,19 +745,6 @@ function switchHold(h) {
   font-size: 11px;
   color: var(--rust);
   margin-top: 2px;
-}
-
-.bt-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 140px;
-  padding: 32px 0;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 13px;
 }
 
 .bt-note {

@@ -89,10 +89,10 @@ const emit = defineEmits(["open-mini"]);
 }
 /* 关闭键沿用 Windows 品牌红 */
 .win-close:hover {
-  background: #e81123;
+  background: var(--win-close);
   color: var(--white);
 }
 .win-close:active {
-  background: #c50f1f;
+  background: var(--win-close-active);
 }
 </style>

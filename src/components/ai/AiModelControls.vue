@@ -168,14 +168,14 @@ onUnmounted(() => window.removeEventListener("click", onWindowClick, true));
 }
 .ctrl-select:hover {
   background-color: var(--white); border-color: var(--dove);
-  color: var(--text-primary); box-shadow: 0 1px 3px rgba(23,25,28,.06);
+  color: var(--text-primary); box-shadow: var(--shadow-control);
 }
 .ctrl-select:active {
   transform: scale(0.98);
 }
 .ctrl-select:focus-visible,
 .ctrl-dropdown.open .ctrl-select {
-  border-color: var(--dove); box-shadow: 0 1px 3px rgba(23,25,28,.06);
+  border-color: var(--dove); box-shadow: var(--shadow-control);
   background-color: var(--white); color: var(--text-primary);
 }
 .ctrl-select-label { flex: 1; text-align: left; }
@@ -192,7 +192,7 @@ onUnmounted(() => window.removeEventListener("click", onWindowClick, true));
 }
 .ctrl-effort:hover {
   background: var(--white); border-color: var(--rust);
-  box-shadow: 0 1px 3px rgba(23,25,28,.06);
+  box-shadow: var(--shadow-control);
 }
 .ctrl-dropdown.open .ctrl-effort {
   background: var(--white); border-color: var(--rust);
@@ -259,7 +259,7 @@ onUnmounted(() => window.removeEventListener("click", onWindowClick, true));
   width: 12px; height: 12px;
   background: var(--white); border-radius: 50%;
   transition: transform 0.2s cubic-bezier(.34,1.56,.64,1);
-  box-shadow: 0 1px 2px rgba(0,0,0,.12);
+  box-shadow: var(--shadow-knob);
 }
 .ctrl-toggle-input:checked + .ctrl-toggle-track .ctrl-toggle-knob {
   transform: translateX(12px);

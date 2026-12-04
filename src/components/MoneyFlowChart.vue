@@ -8,6 +8,11 @@
  */
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { createChart, ColorType, HistogramSeries, LineSeries } from "lightweight-charts";
+import {
+  UP, DOWN, FLOW_MA,
+  CHART_TEXT, CHART_GRID, CHART_BORDER,
+  CHART_CROSSHAIR, CHART_CROSSHAIR_LABEL,
+} from "../utils/chartTheme.js";
 
 const props = defineProps({
   /** [{ date, mainNetInflow, superLargeNet, largeNet, mediumNet, smallNet, close }] 正序（旧→新） */
@@ -21,9 +26,8 @@ let histSeries = null;
 let maSeries = null;
 let resizeObserver = null;
 
-const UP = "#e74c3c";   // 净流入（A 股红涨惯例）
-const DOWN = "#27ae60"; // 净流出
-const MA_COLOR = "#7c3aed";
+/** 净流入/净流出与 5 日均线配色统一取 utils/chartTheme.js（A 股红涨惯例） */
+const MA_COLOR = FLOW_MA;
 
 /** 万元 → 展示文本（≥1亿 显示亿，否则显示万） */
 function fmtWan(v) {
@@ -55,25 +59,25 @@ function initChart() {
     height: chartContainer.value.clientHeight,
     layout: {
       background: { type: ColorType.Solid, color: "transparent" },
-      textColor: "#777b86",
+      textColor: CHART_TEXT,
       fontSize: 12,
       attributionLogo: false,
     },
     grid: {
-      vertLines: { color: "rgba(163, 166, 175, 0.12)" },
-      horzLines: { color: "rgba(163, 166, 175, 0.12)" },
+      vertLines: { color: CHART_GRID },
+      horzLines: { color: CHART_GRID },
     },
     crosshair: {
       mode: 0,
-      vertLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
-      horzLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
+      vertLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
+      horzLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
     },
     rightPriceScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       scaleMargins: { top: 0.12, bottom: 0.08 },
     },
     timeScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       timeVisible: false,
       ticksVisible: true,
       fixLeftEdge: true,
@@ -247,9 +251,9 @@ onUnmounted(() => {
   margin-left: 6px;
 }
 /* 与 chart 内 series 颜色保持一致（见脚本顶部 UP/DOWN/MA_COLOR） */
-.inflow-dot { background: #e74c3c; }
-.outflow-dot { background: #27ae60; }
-.ma-dot { background: #7c3aed; }
+.inflow-dot { background: var(--red); }
+.outflow-dot { background: var(--green); }
+.ma-dot { background: var(--accent-violet); }
 
 .mf-chart {
   width: 100%;

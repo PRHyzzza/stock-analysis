@@ -6,6 +6,13 @@ import { useSettings } from "../composables/useSettings.js";
 import { usePositions } from "../composables/usePositions.js";
 import { getPeriodMeta } from "../utils/klinePeriod.js";
 import { ichimoku, ichimokuBias } from "../utils/ichimoku.js";
+import {
+  UP, DOWN, UP_SOFT, DOWN_SOFT, MARKER, MA_COLORS,
+  ICHIMOKU_COLORS,
+  CHART_BG, CHART_TEXT, CHART_GRID, CHART_BORDER,
+  CHART_CROSSHAIR, CHART_CROSSHAIR_LABEL, fadeColor,
+} from "../utils/chartTheme.js";
+import { fmtNum } from "../utils/format.js";
 import DataFreshness from "./DataFreshness.vue";
 
 const { positions } = usePositions();
@@ -92,7 +99,7 @@ function updateCostLine() {
     } else {
       costPriceLine = candleSeries.createPriceLine({
         price: cost,
-        color: "#f0b429",
+        color: MARKER,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -165,7 +172,7 @@ function renderSupportResistance() {
       srPriceLines.push(
         candleSeries.createPriceLine({
           price: r.price,
-          color: `rgba(231, 76, 60, ${opacity})`,
+          color: fadeColor(UP, opacity),
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
@@ -182,7 +189,7 @@ function renderSupportResistance() {
       srPriceLines.push(
         candleSeries.createPriceLine({
           price: s.price,
-          color: `rgba(39, 174, 96, ${opacity})`,
+          color: fadeColor(DOWN, opacity),
           lineWidth: 1,
           lineStyle: 2,
           axisLabelVisible: true,
@@ -195,12 +202,8 @@ function renderSupportResistance() {
   }
 }
 
-/** 均线系列 — 由设置控制周期 */
-const ALL_MA_COLORS = {
-  5: "#ff4500", 10: "#1a73e8", 20: "#9c27b0",
-  30: "#00acc1", 60: "#e67e22", 120: "#2ecc71",
-  250: "#e74c3c",
-};
+/** 均线系列 — 由设置控制周期；配色统一取 utils/chartTheme.js */
+const ALL_MA_COLORS = MA_COLORS;
 const maSeries = {};
 const maLatestValues = ref({});
 
@@ -213,13 +216,6 @@ const showIchimoku = ref(false);
 const ichimokuBiasValue = ref(null);
 const ichimokuSeries = {};
 let ichimokuCloud = null;
-const ICHIMOKU_COLORS = {
-  tenkan: "#ef6c00",   // 转换线
-  kijun: "#1565c0",    // 基准线
-  senkouA: "#00897b",  // 先行带A
-  senkouB: "#8d6e63",  // 先行带B
-  chikou: "#9e9e9e",   // 迟行线（虚线）
-};
 
 /**
  * 云填充 primitive：把先行带A / B 之间的区域用半透明色填充，zOrder=bottom 画在 K 线之下。
@@ -278,7 +274,7 @@ class IchimokuCloudPrimitive {
           ctx.lineTo(cur.x, cur.yb);
           ctx.lineTo(prev.x, prev.yb);
           ctx.closePath();
-          ctx.fillStyle = bullish ? "rgba(231, 76, 60, 0.10)" : "rgba(39, 174, 96, 0.10)";
+          ctx.fillStyle = bullish ? fadeColor(UP, 0.1) : fadeColor(DOWN, 0.1);
           ctx.fill();
         }
         prev = cur;
@@ -379,26 +375,26 @@ function initChart() {
     width: chartContainer.value.clientWidth,
     height: chartContainer.value.clientHeight,
     layout: {
-      background: { type: ColorType.Solid, color: "#ffffff" },
-      textColor: "#777b86",
+      background: { type: ColorType.Solid, color: CHART_BG },
+      textColor: CHART_TEXT,
       fontSize: 11,
       attributionLogo: false,
     },
     grid: {
-      vertLines: { color: "rgba(163, 166, 175, 0.12)" },
-      horzLines: { color: "rgba(163, 166, 175, 0.12)" },
+      vertLines: { color: CHART_GRID },
+      horzLines: { color: CHART_GRID },
     },
     crosshair: {
       mode: 0,
-      vertLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
-      horzLine: { color: "#8b8c8d", width: 1, style: 2, labelBackgroundColor: "#4c4c4c" },
+      vertLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
+      horzLine: { color: CHART_CROSSHAIR, width: 1, style: 2, labelBackgroundColor: CHART_CROSSHAIR_LABEL },
     },
     rightPriceScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       scaleMargins: { top: 0.05, bottom: 0.25 },
     },
     timeScale: {
-      borderColor: "rgba(163, 166, 175, 0.2)",
+      borderColor: CHART_BORDER,
       timeVisible: false,
       ticksVisible: true,
       fixLeftEdge: true,
@@ -408,12 +404,12 @@ function initChart() {
   });
 
   candleSeries = chart.addSeries(CandlestickSeries, {
-    upColor: "#e74c3c",
-    downColor: "#27ae60",
-    borderUpColor: "#e74c3c",
-    borderDownColor: "#27ae60",
-    wickUpColor: "#e74c3c",
-    wickDownColor: "#27ae60",
+    upColor: UP,
+    downColor: DOWN,
+    borderUpColor: UP,
+    borderDownColor: DOWN,
+    wickUpColor: UP,
+    wickDownColor: DOWN,
     priceFormat: {
       type: "price",
       precision: 2,
@@ -434,7 +430,7 @@ function initChart() {
   // 添加均线
   activeMaPeriods.value.forEach((p) => {
     const series = chart.addSeries(LineSeries, {
-      color: ALL_MA_COLORS[p] || "#888",
+      color: ALL_MA_COLORS[p] || CHART_TEXT,
       lineWidth: 1,
       priceLineVisible: false,
       lastValueVisible: false,
@@ -489,7 +485,7 @@ function updateChartData(newData) {
     volumeData.push({
       time,
       value: item.volume,
-      color: isUp ? "rgba(231, 76, 60, 0.4)" : "rgba(39, 174, 96, 0.4)",
+      color: isUp ? UP_SOFT : DOWN_SOFT,
     });
   }
 
@@ -510,7 +506,7 @@ function updateChartData(newData) {
     } else {
       highPriceLine = candleSeries.createPriceLine({
         price: high30,
-        color: "#e74c3c",
+        color: UP,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -522,7 +518,7 @@ function updateChartData(newData) {
     } else {
       lowPriceLine = candleSeries.createPriceLine({
         price: low30,
-        color: "#27ae60",
+        color: DOWN,
         lineWidth: 1,
         lineStyle: 2,
         axisLabelVisible: true,
@@ -556,7 +552,7 @@ function updateChartData(newData) {
   currentPeriods.forEach((p) => {
     if (!maSeries[p] && chart) {
       const series = chart.addSeries(LineSeries, {
-        color: ALL_MA_COLORS[p] || "#888",
+        color: ALL_MA_COLORS[p] || CHART_TEXT,
         lineWidth: 1,
         priceLineVisible: false,
         lastValueVisible: false,
@@ -585,7 +581,7 @@ function updateChartData(newData) {
         props.markers.map((m) => ({
           time: toChartTime(m.time),
           position: m.position || "belowBar",
-          color: m.color || "#f0b429",
+          color: m.color || MARKER,
           shape: m.shape || "arrowUp",
           text: m.text || "",
           size: m.size ?? 1,
@@ -672,7 +668,7 @@ watch(
           markers.map((m) => ({
             time: toChartTime(m.time),
             position: m.position || "belowBar",
-            color: m.color || "#f0b429",
+            color: m.color || MARKER,
             shape: m.shape || "arrowUp",
             text: m.text || "",
             size: m.size ?? 1,
@@ -811,8 +807,8 @@ onUnmounted(() => {
         >{{ ichimokuBiasValue.verdict }}</span>
         <div class="kline-legend">
           <span v-for="p in activeMaPeriods" :key="p" class="legend-item ma-legend">
-            <span class="legend-dot" :style="{ background: ALL_MA_COLORS[p] || '#888' }"></span>
-            MA{{ p }} <span class="ma-value">{{ maLatestValues[p]?.toFixed(2) ?? "--" }}</span>
+            <span class="legend-dot" :style="{ background: ALL_MA_COLORS[p] || CHART_TEXT }"></span>
+            MA{{ p }} <span class="ma-value">{{ fmtNum(maLatestValues[p]) }}</span>
           </span>
           <template v-if="showIchimoku">
             <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.tenkan }"></span>转</span>

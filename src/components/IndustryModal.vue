@@ -251,7 +251,7 @@ function retryLoad() {
 
 .perf-vs-value.up { color: var(--red); }
 .perf-vs-value.down { color: var(--green); }
-.perf-vs-value.flat { color: var(--text-secondary); }
+.perf-vs-value.flat { color: var(--text-muted); }
 
 /* Steep: 行业表格 — 无边线靠表面区分 */
 .comp-table {

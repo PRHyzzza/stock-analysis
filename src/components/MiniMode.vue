@@ -10,6 +10,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emit } from "@tauri-apps/api/event";
 import { useWatchlist } from "../composables/useWatchlist";
 import { useQuoteLoader } from "../composables/useQuoteLoader";
+import { isHKCode } from "../utils/market.js";
 import { effectiveInterval, onIntervalModeChange } from "../utils/refreshInterval";
 
 /** 迷你窗行情轮询间隔（窗口不可见时由 effectiveInterval 降频） */
@@ -25,7 +26,7 @@ const isPinned = ref(true);
 const lastUpdated = ref("");
 
 function isHK(stock) {
-  return stock.market === "HK" || /^\d{5}$/.test(stock.code || "");
+  return stock.market === "HK" || isHKCode(stock.code);
 }
 
 function formatPrice(stock) {
@@ -132,9 +133,9 @@ onUnmounted(() => {
         <span class="mini-count">{{ quotes.length }} 只</span>
       </div>
 
-      <div v-if="quotes.length === 0" class="mini-empty">
-        <p>暂无自选股</p>
-        <p class="mini-empty-sub">请在主窗口添加自选股后查看</p>
+      <div v-if="quotes.length === 0" class="state-block mini-empty">
+        <p class="state-text">暂无自选股</p>
+        <p class="state-sub">请在主窗口添加自选股后查看</p>
       </div>
 
       <div v-else class="mini-list">
@@ -343,27 +344,11 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.up { color: var(--red); }
-.down { color: var(--green); }
-.flat { color: var(--text-secondary); }
+/* 涨跌色（.up/.down/.flat）已在 main.css 全局定义 */
 
-/* ── 空状态 ── */
+/* ── 空状态：排版走全局 .state-block，这里只让其在迷你窗内占满高度 ── */
 .mini-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
   height: 100%;
-  gap: 8px;
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 13px;
-}
-.mini-empty-sub {
-  font-size: 12px;
-  color: var(--text-muted);
-  opacity: 0.7;
 }
 
 /* ── 底部 ── */

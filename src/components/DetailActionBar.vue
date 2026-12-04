@@ -50,9 +50,9 @@ const emit = defineEmits([
     <button class="btn btn-sr" :class="{ active: showSR }" @click="emit('toggle-sr')">
       <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
         <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="4" cy="4" r="1.5" fill="#27ae60"/>
-        <circle cx="12" cy="8" r="1.5" fill="#e74c3c"/>
-        <circle cx="7" cy="12" r="1.5" fill="#7c3aed"/>
+        <circle cx="4" cy="4" r="1.5" fill="var(--green)"/>
+        <circle cx="12" cy="8" r="1.5" fill="var(--red)"/>
+        <circle cx="7" cy="12" r="1.5" fill="var(--accent-violet)"/>
       </svg>
       <span>支撑/阻力</span>
     </button>
@@ -149,7 +149,7 @@ const emit = defineEmits([
   box-shadow: var(--shadow-card);
 }
 .btn-industry:hover {
-  background: #4a2215;
+  background: var(--rust-deep);
   box-shadow: var(--shadow-elevated);
 }
 
@@ -163,7 +163,7 @@ const emit = defineEmits([
   box-shadow: var(--shadow-card);
 }
 .btn-tech:hover {
-  background: #2a2d30;
+  background: var(--ink-deep);
   box-shadow: var(--shadow-elevated);
 }
 
@@ -212,15 +212,15 @@ const emit = defineEmits([
   display: flex;
   align-items: center;
   gap: 6px;
-  background: rgba(124, 58, 237, 0.08);
-  color: #7c3aed;
-  border: 1px solid rgba(124, 58, 237, 0.35);
+  background: var(--accent-violet-wash);
+  color: var(--accent-violet);
+  border: 1px solid var(--accent-violet-edge);
   box-shadow: var(--shadow-card);
 }
 .btn-chip:hover {
-  background: #7c3aed;
+  background: var(--accent-violet);
   color: var(--white);
-  border-color: #7c3aed;
+  border-color: var(--accent-violet);
   box-shadow: var(--shadow-elevated);
 }
 

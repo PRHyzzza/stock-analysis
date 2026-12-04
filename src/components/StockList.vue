@@ -4,6 +4,8 @@ import SearchDropdown from "./SearchDropdown.vue";
 import { ref, computed } from "vue";
 import { useStockSearch } from "../composables/useStockSearch.js";
 import { usePositions } from "../composables/usePositions.js";
+import { isHKCode } from "../utils/market.js";
+import { trendClass, fmtNum, fmtPctOrDash } from "../utils/format.js";
 
 const { positions } = usePositions();
 
@@ -119,14 +121,14 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
               <span class="item-name" :class="{ 'has-position': heldCodes.has(stock.code) }">{{ stock.name }}</span>
               <span v-if="heldCodes.has(stock.code)" class="position-badge" title="持仓中">持</span>
               <span class="item-code">{{ stock.code }}</span>
-              <span v-if="stock.market === 'HK' || stock.code?.length === 5" class="market-badge-sm market-hk">HK</span>
+              <span v-if="isHKCode(stock.code)" class="market-badge-sm market-hk">HK</span>
             </div>
             <div class="item-right">
-              <span class="item-price" :class="stock.change >= 0 ? 'up' : 'down'">
-                {{ (stock.market === 'HK' || stock.code?.length === 5) ? 'HK$' : '¥' }}{{ stock.price.toFixed(2) }}
+              <span class="item-price" :class="trendClass(stock.change)">
+                {{ isHKCode(stock.code) ? 'HK$' : '¥' }}{{ fmtNum(stock.price) }}
               </span>
-              <span class="item-change" :class="stock.change >= 0 ? 'up' : 'down'">
-                {{ stock.changePct > 0 ? '+' : '' }}{{ stock.changePct.toFixed(2) }}%
+              <span class="item-change" :class="trendClass(stock.changePct)">
+                {{ fmtPctOrDash(stock.changePct) }}
               </span>
               <button
                 class="item-remove"
@@ -139,8 +141,8 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
               </button>
             </div>
           </div>
-          <div v-if="filteredWatchlist.length === 0" class="empty-state">
-            未找到匹配的股票
+          <div v-if="filteredWatchlist.length === 0" class="state-block">
+            <span class="state-text">未找到匹配的股票</span>
           </div>
         </div>
       </div>
@@ -251,7 +253,7 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
 .sidebar-tab.active {
   background: var(--card-bg);
   color: var(--ink);
-  box-shadow: 0 0 0 1px rgba(23, 25, 28, 0.04), 0 2px 6px rgba(23, 25, 28, 0.06);
+  box-shadow: var(--shadow-tab);
 }
 .sidebar-tab:hover:not(.active) {
   color: var(--text-secondary);
@@ -315,7 +317,7 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
 }
 
 .stock-item.active:hover {
-  background: #f9d7c2;
+  background: var(--apricot-deep);
 }
 
 .stock-item.active::before {
@@ -455,17 +457,10 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
   background: var(--fog);
 }
 
-.item-remove:hover {
-  color: var(--red) !important;
-  background: var(--red-bg) !important;
-}
-
-.empty-state {
-  text-align: center;
-  padding: 48px 20px;
-  color: var(--text-muted);
-  font-size: 13px;
-  line-height: 1.6;
+/* 用 .stock-item 提高特异性盖过上面的行 hover 规则，避免 !important */
+.stock-item .item-remove:hover {
+  color: var(--red);
+  background: var(--red-bg);
 }
 
 </style>

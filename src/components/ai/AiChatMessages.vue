@@ -5,7 +5,7 @@
 import { ref, computed, nextTick, watch, onMounted } from "vue";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { signChar } from "../../utils/format.js";
+import { trendClass, fmtPctOrDash } from "../../utils/format.js";
 
 // 配置 marked
 marked.setOptions({
@@ -202,9 +202,9 @@ defineExpose({ scrollToBottom });
                 <span
                   v-if="pick.changePct != null"
                   class="pick-chg"
-                  :class="Number(pick.changePct) >= 0 ? 'up' : 'down'"
+                  :class="trendClass(pick.changePct)"
                 >
-                  {{ signChar(Number(pick.changePct)) }}{{ Number(pick.changePct).toFixed(2) }}%
+                  {{ fmtPctOrDash(pick.changePct) }}
                 </span>
               </div>
               <div v-if="pick.reason" class="pick-reason">{{ pick.reason }}</div>
@@ -658,25 +658,16 @@ defineExpose({ scrollToBottom });
 .pick-btn-primary {
   border-color: var(--ink);
   background: var(--ink);
-  color: #fff;
+  color: var(--white);
 }
 .pick-btn-primary:hover {
   border-color: var(--ink);
-  background: #2a2d31;
-  color: #fff;
+  background: var(--ink-deep);
+  color: var(--white);
 }
 .pick-btn-primary:active {
   transform: scale(0.98);
   background: var(--ink);
-}
-
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 @keyframes typingBounce {

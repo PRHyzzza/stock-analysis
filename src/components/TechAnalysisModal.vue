@@ -6,6 +6,7 @@ import {
 } from "../composables/useTechIndicators";
 import IndicatorCard from "./IndicatorCard.vue";
 import { periodNotice } from "../utils/klinePeriod.js";
+import { trendClass } from "../utils/format.js";
 import { ichimoku, ichimokuBias } from "../utils/ichimoku.js";
 
 const props = defineProps({
@@ -202,7 +203,7 @@ const macdRows = computed(() => {
   return [
     { label: "DIF", value: fmt(m.dif) },
     { label: "DEA", value: fmt(m.dea) },
-    { label: "MACD", value: fmt(m.macd), cls: (m.macd ?? 0) >= 0 ? "up" : "down" },
+    { label: "MACD", value: fmt(m.macd), cls: trendClass(m.macd) },
   ];
 });
 

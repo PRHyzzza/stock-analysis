@@ -42,6 +42,7 @@ import { useTradingCalendar } from "./composables/useTradingCalendar";
 import { usePaperAccount } from "./composables/usePaperAccount.js";
 import { isTradingHours } from "./utils/marketTime.js";
 import { inferMarket } from "./utils/market.js";
+import { MARKER } from "./utils/chartTheme.js";
 import { setWindowHidden, effectiveInterval as effectiveRefreshInterval } from "./utils/refreshInterval.js";
 
 // ---- 侧边栏视图切换 ----
@@ -266,7 +267,7 @@ const watchlistMarkers = computed(() => {
     {
       time: addedDate,
       position: "belowBar",
-      color: "#f0b429",
+      color: MARKER,
       shape: "arrowUp",
       text: "加入自选",
     },
@@ -324,7 +325,7 @@ function addStockFromSearch(result) {
   const stock = {
     code: result.code,
     name: result.name,
-    market: result.market || (result.code.length === 5 ? "HK" : (result.code.startsWith("6") ? "SH" : "SZ")),
+    market: result.market || inferMarket(result.code),
     price: 0,
     change: 0,
     changePct: 0,

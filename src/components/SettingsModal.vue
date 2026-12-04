@@ -181,7 +181,7 @@ function closeModal() { emit("close"); }
   border-radius: var(--radius-full);
   background: var(--white);
   transition: transform var(--transition-fast);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.15);
+  box-shadow: var(--shadow-knob);
 }
 .toggle:checked { background: var(--ink); }
 .toggle:checked::after { transform: translateX(18px); }
@@ -330,10 +330,7 @@ function closeModal() { emit("close"); }
   width: 480px;
   max-height: 80vh;
   border-radius: var(--radius-lg);
-  box-shadow:
-    0 1px 0 var(--ink),
-    0 20px 25px rgba(23, 25, 28, 0.06),
-    0 8px 10px rgba(23, 25, 28, 0.03);
+  box-shadow: var(--shadow-modal-lined);
   animation: none;
 }
 

@@ -6,6 +6,7 @@ import AlertsModal from "./AlertsModal.vue";
 import DetailActionBar from "./DetailActionBar.vue";
 import DataFreshness from "./DataFreshness.vue";
 import { signChar, fmtNum, fmtSignedNum, fmtPctOrDash, trendClass } from "../utils/format";
+import { isHKCode } from "../utils/market.js";
 import { isDayPeriod } from "../utils/klinePeriod.js";
 import { useT0Signals } from "../composables/useT0Signals.js";
 import { useMaAlerts } from "../composables/useMaAlerts.js";
@@ -87,7 +88,7 @@ const alertCount = computed(
 const isHK = computed(() => {
   const stock = props.selectedStock;
   if (!stock) return false;
-  return stock.market === "HK" || (stock.code && stock.code.length === 5);
+  return stock.market === "HK" || isHKCode(stock.code);
 });
 const currencySymbol = computed(() => isHK.value ? "HK$" : "¥");
 
@@ -159,9 +160,9 @@ const sinceAddedPct = computed(() => {
   <main class="main-content">
     <section class="detail-card" v-if="selectedStock">
       <div class="stock-header">
-        <div class="stock-tag" :class="selectedStock.change >= 0 ? 'up' : 'down'">
-          <span class="tag-arrow">{{ selectedStock.change >= 0 ? "▲" : "▼" }}</span>
-          <span class="tag-text">{{ selectedStock.change >= 0 ? "上涨" : "下跌" }}</span>
+        <div class="stock-tag" :class="trendClass(selectedStock.change)">
+          <span class="tag-arrow">{{ selectedStock.change > 0 ? "▲" : selectedStock.change < 0 ? "▼" : "■" }}</span>
+          <span class="tag-text">{{ selectedStock.change > 0 ? "上涨" : selectedStock.change < 0 ? "下跌" : "平盘" }}</span>
         </div>
         <div class="stock-identity">
           <h2 class="stock-name">{{ selectedStock.name }}</h2>
@@ -170,9 +171,9 @@ const sinceAddedPct = computed(() => {
           <span
             v-if="sinceAddedPct != null"
             class="since-added"
-            :class="sinceAddedPct >= 0 ? 'up' : 'down'"
+            :class="trendClass(sinceAddedPct)"
           >
-            {{ signChar(sinceAddedPct) }}{{ sinceAddedPct.toFixed(2) }}%
+            {{ fmtPctOrDash(sinceAddedPct) }}
             <span class="since-added-label">自选以来</span>
           </span>
         </div>
@@ -261,7 +262,7 @@ const sinceAddedPct = computed(() => {
         </div>
         <div class="meta-item">
           <span class="meta-label">市盈率</span>
-          <span class="meta-value">{{ selectedStock.pe?.toFixed(2) ?? '--' }}</span>
+          <span class="meta-value">{{ fmtNum(selectedStock.pe) }}</span>
         </div>
       </div>
 
@@ -287,14 +288,14 @@ const sinceAddedPct = computed(() => {
     </section>
 
     <!-- 空状态：未选中股票 -->
-    <div v-else class="detail-empty">
+    <div v-else class="state-block detail-empty">
       <svg width="56" height="56" viewBox="0 0 56 56" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 42 20 28l8 7 12-16 8 9" />
         <path d="M8 42h40" opacity="0.4" />
         <circle cx="40" cy="12" r="5" opacity="0.5" />
       </svg>
-      <p class="detail-empty-title">从左侧选择一只股票</p>
-      <p class="detail-empty-sub">或按 Ctrl+K 搜索 · 问财选股窗口双击结果也可联动</p>
+      <p class="state-text detail-empty-title">从左侧选择一只股票</p>
+      <p class="state-sub">或按 Ctrl+K 搜索 · 问财选股窗口双击结果也可联动</p>
     </div>
 
     <!-- 资金流向弹窗（主力资金 + 分档 + T+0 信号 + 历史柱状图） -->
@@ -679,16 +680,10 @@ const sinceAddedPct = computed(() => {
   }
 }
 
-/* ===== 空状态 ===== */
+/* ===== 空状态：排版走全局 .state-block，这里只补虚线卡片外观 ===== */
 .detail-empty {
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--text-muted);
   border: 1px dashed var(--border);
   border-radius: var(--radius-lg);
   background: var(--card-bg);
@@ -701,11 +696,5 @@ const sinceAddedPct = computed(() => {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
-  color: var(--text-secondary);
-}
-.detail-empty-sub {
-  margin: 0;
-  font-size: 12px;
-  opacity: 0.8;
 }
 </style>

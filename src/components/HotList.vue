@@ -3,6 +3,7 @@ import { ref, computed, onMounted, onUnmounted } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getFuyaoKey } from "../utils/fuyao.js";
 import { inferMarket } from "../utils/market";
+import { trendClass, fmtPctOrDash } from "../utils/format.js";
 import { effectiveInterval, onIntervalModeChange } from "../utils/refreshInterval";
 
 /** 热榜轮询间隔（窗口不可见时由 effectiveInterval 降频） */
@@ -164,8 +165,8 @@ onUnmounted(() => {
             </div>
           </div>
           <div class="item-right">
-            <span class="item-change" :class="item.rise_and_fall >= 0 ? 'up' : 'down'">
-              {{ item.rise_and_fall > 0 ? '+' : '' }}{{ item.rise_and_fall.toFixed(2) }}%
+            <span class="item-change" :class="trendClass(item.rise_and_fall)">
+              {{ fmtPctOrDash(item.rise_and_fall) }}
             </span>
             <span class="hot-rank-chg" :class="rankChgClass(item.hot_rank_chg)">
               {{ rankChgText(item.hot_rank_chg) }}
@@ -173,11 +174,11 @@ onUnmounted(() => {
           </div>
         </div>
 
-        <div v-if="filteredHotList.length === 0 && !selectedTag" class="empty-state">
-          暂无数据
+        <div v-if="filteredHotList.length === 0 && !selectedTag" class="state-block">
+          <span class="state-text">暂无数据</span>
         </div>
-        <div v-else-if="filteredHotList.length === 0 && selectedTag" class="empty-state">
-          没有匹配「{{ selectedTag }}」的股票
+        <div v-else-if="filteredHotList.length === 0 && selectedTag" class="state-block">
+          <span class="state-text">没有匹配「{{ selectedTag }}」的股票</span>
         </div>
       </template>
     </div>
@@ -524,10 +525,9 @@ onUnmounted(() => {
   color: var(--text-muted);
 }
 
-/* 加载 & 错误 & 空状态：统一垂直居中、min-height 防塌陷 */
+/* 加载 & 错误：沿用全局 .state-block 口径，仅覆写差异（高度/排列/错误色） */
 .hot-loading,
-.hot-error,
-.empty-state {
+.hot-error {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -545,7 +545,7 @@ onUnmounted(() => {
 }
 
 .hot-error {
-  color: var(--red);
+  color: var(--danger-ink);
   word-break: break-all;
 }
 
@@ -565,7 +565,4 @@ onUnmounted(() => {
   animation: spin 0.6s linear infinite;
 }
 
-.empty-state {
-  font-size: 13px;
-}
 </style>

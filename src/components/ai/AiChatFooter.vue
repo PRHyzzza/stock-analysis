@@ -160,7 +160,7 @@ function onKeydown(e) {
 }
 
 .btn-send:hover:not(:disabled) {
-  background: #2a2d31;
+  background: var(--ink-deep);
 }
 
 .btn-send:active:not(:disabled) {

@@ -1,3 +1,8 @@
+import {
+  SIGNAL_ALERT, SIGNAL_BREAK, SIGNAL_BREAKDOWN,
+  SIGNAL_TOP_DIV, SIGNAL_BOTTOM_DIV,
+} from "../utils/chartTheme.js";
+
 /**
  * useVolumeSignals — 分时量价信号标注（整线扫描）
  *
@@ -40,13 +45,13 @@ function pct(a, b) {
  *   墨蓝/深青 square = 动能衰竭（背离；冷色系，与暖色警报区分）
  */
 const MARKER_STYLE = {
-  "放量急拉⚠": { color: "#f39c12", shape: "circle", position: "aboveBar" },
-  "放量急跌⚠": { color: "#f39c12", shape: "circle", position: "belowBar" },
-  "无量拉升⚠": { color: "#f39c12", shape: "circle", position: "aboveBar" },
-  "突破↑": { color: "#c0392b", shape: "arrowUp", position: "aboveBar" },
-  "破位↓": { color: "#1e8449", shape: "arrowDown", position: "belowBar" },
-  "顶背离": { color: "#2c3e50", shape: "square", position: "aboveBar" },
-  "底背离": { color: "#16a085", shape: "square", position: "belowBar" },
+  "放量急拉⚠": { color: SIGNAL_ALERT, shape: "circle", position: "aboveBar" },
+  "放量急跌⚠": { color: SIGNAL_ALERT, shape: "circle", position: "belowBar" },
+  "无量拉升⚠": { color: SIGNAL_ALERT, shape: "circle", position: "aboveBar" },
+  "突破↑": { color: SIGNAL_BREAK, shape: "arrowUp", position: "aboveBar" },
+  "破位↓": { color: SIGNAL_BREAKDOWN, shape: "arrowDown", position: "belowBar" },
+  "顶背离": { color: SIGNAL_TOP_DIV, shape: "square", position: "aboveBar" },
+  "底背离": { color: SIGNAL_BOTTOM_DIV, shape: "square", position: "belowBar" },
 };
 
 export function calcVolumeSignals(intradayData) {

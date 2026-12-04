@@ -12,6 +12,7 @@ import {
   chipOptionsFromQuote,
   CHIP_MAX_BARS,
 } from "../composables/useChipDistribution";
+import { fmtNum } from "../utils/format.js";
 import { getPeriodMeta } from "../utils/klinePeriod.js";
 
 const props = defineProps({
@@ -172,11 +173,11 @@ function formatPrice(v) {
           </div>
           <div class="chip-stat">
             <span class="chip-stat-label" style="color: var(--red)">获利</span>
-            <span class="chip-stat-value" style="color: var(--red)">{{ profitRatio.toFixed(1) }}%</span>
+            <span class="chip-stat-value" style="color: var(--red)">{{ fmtNum(profitRatio, 1) }}%</span>
           </div>
           <div class="chip-stat">
             <span class="chip-stat-label" style="color: var(--green)">套牢</span>
-            <span class="chip-stat-value" style="color: var(--green)">{{ lossRatio.toFixed(1) }}%</span>
+            <span class="chip-stat-value" style="color: var(--green)">{{ fmtNum(lossRatio, 1) }}%</span>
           </div>
           <!-- 集中度 -->
           <div class="chip-stat" v-if="concentration70">
@@ -321,7 +322,7 @@ function formatPrice(v) {
 }
 
 .chip-stat-value.peak {
-  color: #7c3aed;
+  color: var(--accent-violet);
 }
 
 /* ===== 内容区 ===== */
@@ -397,19 +398,19 @@ function formatPrice(v) {
 }
 
 .bar-profit {
-  background: linear-gradient(90deg, rgba(231, 76, 60, 0.35), rgba(231, 76, 60, 0.85));
+  background: linear-gradient(90deg, var(--red-soft), var(--red));
 }
 
 .bar-trapped {
-  background: linear-gradient(90deg, rgba(39, 174, 96, 0.35), rgba(39, 174, 96, 0.85));
+  background: linear-gradient(90deg, var(--green-soft), var(--green));
 }
 
 .bar-row.is-peak .bar-fill {
-  background: linear-gradient(90deg, rgba(124, 58, 237, 0.4), rgba(124, 58, 237, 0.9));
+  background: linear-gradient(90deg, var(--accent-violet-edge), var(--accent-violet));
 }
 
 .bar-row.is-peak .bar-price {
-  color: #7c3aed;
+  color: var(--accent-violet);
   font-weight: 700;
 }
 
@@ -419,8 +420,8 @@ function formatPrice(v) {
   top: -12px;
   font-size: 9px;
   font-weight: 700;
-  color: #7c3aed;
-  background: rgba(124, 58, 237, 0.1);
+  color: var(--accent-violet);
+  background: var(--accent-violet-soft);
   padding: 0 5px;
   border-radius: var(--radius-xs);
   line-height: 16px;

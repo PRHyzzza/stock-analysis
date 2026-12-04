@@ -964,9 +964,9 @@ onUnmounted(() => {
 
             <!-- ─── 持仓 ─── -->
             <template v-else-if="tab === 'positions'">
-              <div v-if="!positionRows.length" class="tab-empty">
-                当前无持仓
-                <span class="tab-empty-sub">在「总览」输入代码后点买入，或从「自选」里选一只</span>
+              <div v-if="!positionRows.length" class="state-block">
+                <span class="state-text">当前无持仓</span>
+                <span class="state-sub">在「总览」输入代码后点买入，或从「自选」里选一只</span>
               </div>
               <table v-else class="paper-table">
                 <thead>
@@ -1018,7 +1018,7 @@ onUnmounted(() => {
 
             <!-- ─── 成交 ─── -->
             <template v-else-if="tab === 'trades'">
-              <div v-if="!tradeRows.length" class="tab-empty">还没有成交记录</div>
+              <div v-if="!tradeRows.length" class="state-block"><span class="state-text">还没有成交记录</span></div>
               <table v-else class="paper-table">
                 <thead>
                   <tr>
@@ -1288,9 +1288,9 @@ onUnmounted(() => {
                 衡量「技术形态 + 资金流入 + 人气」的配合度。两者口径不同、互不折算，都不是短线上涨概率，请勿据此选股。
               </p>
 
-              <div v-if="!pool.length" class="tab-empty">
-                自选是空的
-                <span class="tab-empty-sub">手动输入代码、或在问财选股窗口把标的加入模拟盘；这里只是方便你快速下单</span>
+              <div v-if="!pool.length" class="state-block">
+                <span class="state-text">自选是空的</span>
+                <span class="state-sub">手动输入代码、或在问财选股窗口把标的加入模拟盘；这里只是方便你快速下单</span>
               </div>
               <template v-else>
                 <div class="pool-tools">
@@ -2043,7 +2043,7 @@ onUnmounted(() => {
 }
 .ghost-btn:hover:not(:disabled) { border-color: var(--rust); color: var(--rust); background: var(--hover-bg); }
 .ghost-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-.ghost-btn.danger { color: var(--danger-ink); border-color: rgba(220, 38, 38, 0.3); }
+.ghost-btn.danger { color: var(--danger-ink); border-color: var(--danger-edge); }
 .ghost-btn.danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger-ink); }
 .ghost-btn.tiny { padding: 3px 10px; font-size: 11.5px; }
 
@@ -2059,7 +2059,6 @@ onUnmounted(() => {
   color: var(--text-primary);
   font-size: 12.5px;
   font-family: inherit;
-  outline: none;
 }
 .pool-input.code { flex: 0 0 120px; }
 .pool-input::placeholder { color: var(--dove); }
@@ -2092,7 +2091,6 @@ onUnmounted(() => {
   color: var(--text-primary);
   font-size: 13px;
   font-family: inherit;
-  outline: none;
   font-variant-numeric: tabular-nums;
 }
 .danger-zone {
@@ -2104,17 +2102,7 @@ onUnmounted(() => {
 }
 
 /* ── 空态与说明 ── */
-.tab-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 140px;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-.tab-empty-sub { font-size: 12px; color: var(--text-muted); max-width: 420px; text-align: center; line-height: 1.6; }
+.state-sub { max-width: 420px; }
 .tab-note { margin-top: 10px; font-size: 11.5px; line-height: 1.6; color: var(--text-muted); }
 .tab-note.warn { color: var(--warn-ink); }
 .tab-note.overnight { color: var(--text-secondary); }
@@ -2184,10 +2172,9 @@ onUnmounted(() => {
   border-radius: var(--radius-md);
   background: var(--card-bg);
   color: var(--text-secondary);
-  font-family: var(--font-mono, monospace);
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.5;
-  outline: none;
 }
 
 .paper-disclaimer {

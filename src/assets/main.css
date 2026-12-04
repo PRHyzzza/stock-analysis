@@ -12,6 +12,8 @@
   --rust: #5d2a1a;
   --apricot-wash: #fbe1d1;
   --sky-wash: #d3e3fc;
+  /* 选中行 hover 用的加深杏色（= --apricot-wash 压暗一档） */
+  --apricot-deep: #f9d7c2;
 
   /* === Steep Neutral Palette === */
   --ink: #17191c;
@@ -21,6 +23,8 @@
   --dove: #a3a6af;
   --fog: #f7f7f8;
   --white: #ffffff;
+  /* 白色描边的半透明档（深色按钮上的 spinner 外圈等） */
+  --white-edge: rgba(255, 255, 255, 0.3);
 
   /* === Semantic Tokens === */
   --bg: var(--fog);
@@ -44,11 +48,55 @@
   /* === 错误色（与 --red 区分：--red 是「涨」，这里是「出错」） === */
   --danger-ink: #dc2626;
   --danger-bg: #fef2f2;
+  /* 错误/成功横幅的描边档（淡红/淡绿边框） */
+  --danger-edge: rgba(220, 38, 38, 0.2);
+  --success-edge: rgba(39, 174, 96, 0.25);
+  /* 危险/成功操作的浅底（按钮 hover、提示条等，比 --danger-bg 更淡） */
+  --danger-wash: rgba(220, 38, 38, 0.06);
+  --success-wash: rgba(39, 174, 96, 0.06);
+  /* 品牌色的极淡底（选中行 hover、表格 hover 等） */
+  --rust-wash: rgba(93, 42, 26, 0.05);
+  --rust-wash-strong: rgba(93, 42, 26, 0.08);
+
+  /* === Windows 标题栏关闭键品牌红（系统惯例，与涨跌/错误色无关） === */
+  --win-close: #e81123;
+  --win-close-active: #c50f1f;
 
   /* === 指标卡强调色（避免模板里写 #8b5cf6 等的十六进制） === */
   --accent-violet: #8b5cf6;
   --accent-amber: #f59e0b;
   --accent-cyan: #06b6d4;
+  /* 强调色的浅底/描边档（按钮、筹码峰标记等处的同色淡变，统一由 --accent-violet 派生） */
+  --accent-violet-wash: rgba(139, 92, 246, 0.08);
+  --accent-violet-edge: rgba(139, 92, 246, 0.35);
+  --accent-violet-soft: rgba(139, 92, 246, 0.1);
+
+  /* === 实体按钮的 hover 加深色（= 品牌色压暗一档，禁止组件里再写 #4a2215/#2a2d30） === */
+  --rust-deep: #4a2215;
+  --ink-deep: #2a2d30;
+
+  /* === 涨跌色的半透明档（图表成交量柱、云带、条形图渐变等） === */
+  --red-soft: rgba(231, 76, 60, 0.4);
+  --green-soft: rgba(39, 174, 96, 0.4);
+
+  /* === 图表专用色 ===
+     lightweight-charts 画在 canvas 上，读不到 CSS 变量，故图表配色（背景/网格/均线/
+     一目均衡表/十字线等）的唯一真源是 `src/utils/chartTheme.js`。
+     这里只登记「CSS 侧确实要读」的那几个（分时图图例色块、图表遮底），
+     取值与 chartTheme.js 保持一致；不要在此登记 canvas 专用色——那会变成第二份真源。 */
+  --chart-open: #2196f3;
+  --chart-vwap: #9c27b0;
+  /* 图表上方的半透明遮底（loading / 空态覆盖层） */
+  --chart-scrim: rgba(255, 255, 255, 0.85);
+
+  /* === 量价信号标记色（与 utils/chartTheme.js 的 SIGNAL_* 同值；仅图例色块用） === */
+  --signal-alert: #f39c12;
+  --signal-break: #c0392b;
+  --signal-breakdown: #1e8449;
+
+  /* === 等宽字体栈（账本 JSON 等代码类文本；此前 --font-mono 未定义导致静默退化） === */
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+    "Liberation Mono", monospace;
 
   /* === 弹窗遮罩（所有弹窗统一，别再各自写 rgba） === */
   --overlay-bg: rgba(23, 25, 28, 0.45);
@@ -88,6 +136,17 @@
     0 0 0 1px rgba(23, 25, 28, 0.06),
     0 12px 32px rgba(23, 25, 28, 0.10);
   --shadow: var(--shadow-card);
+  /* 小控件的浮起感（开关滑块、下拉触发器、Tab 选中态等 1-6px 级别） */
+  --shadow-control: 0 1px 3px rgba(23, 25, 28, 0.08);
+  --shadow-knob: 0 1px 2px rgba(23, 25, 28, 0.14);
+  --shadow-tab:
+    0 0 0 1px rgba(23, 25, 28, 0.04),
+    0 2px 6px rgba(23, 25, 28, 0.06);
+  /* 设置弹窗的顶边描线 + 大范围柔影（与 --shadow-modal 同级，额外带一条 ink 顶线） */
+  --shadow-modal-lined:
+    0 1px 0 var(--ink),
+    0 20px 25px rgba(23, 25, 28, 0.06),
+    0 8px 10px rgba(23, 25, 28, 0.03);
 
   /* === Typography === */
   font-family:
@@ -149,6 +208,61 @@ textarea {
     color var(--transition-fast),
     border-color var(--transition-fast),
     box-shadow var(--transition-fast);
+}
+
+/* ===== 涨跌方向 class（全局唯一定义）=====
+   `utils/format.js` 的 `trendClass()` 返回 up/down/flat/""，四个返回值必须都有样式：
+   此前只有 up/down 有规则，`flat`（0 涨跌）无任何 CSS，退化成正文色，
+   与 §7.31「0 与缺失走 --text-muted」不符。组件不要再各自写 .up/.down 颜色。 */
+.up {
+  color: var(--red);
+}
+
+.down {
+  color: var(--green);
+}
+
+.flat {
+  color: var(--text-muted);
+}
+
+/* ===== loading / 空 / 错误 三态统一范式（§5）=====
+   口径：垂直居中 + min-height 防塌陷 + 13px 主文案 + 12px --text-muted 辅助。
+   此前 7 个组件各写一份（padding 48/24/40/32、min-height 200/240/140/120 互不一致），
+   组件只需加 class 并按需覆写 min-height，不要再各自定义整套。
+   命名：.state-block 容器 / .state-text 主文案 / .state-sub 辅助文案 / .state-icon 图标 */
+.state-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 140px;
+  padding: 32px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.state-text {
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.state-sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.state-icon {
+  font-size: 28px;
+  color: var(--text-muted);
+  opacity: 0.4;
+}
+
+.state-block.is-error .state-text {
+  color: var(--danger-ink);
 }
 
 /* ===== 自定义滚动条 — Steep: 极简细条 ===== */

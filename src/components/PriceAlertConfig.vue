@@ -6,6 +6,7 @@
  */
 import { ref, computed } from "vue";
 import { usePriceAlerts } from "../composables/usePriceAlerts.js";
+import { isHKCode } from "../utils/market.js";
 
 const props = defineProps({
   stock: { type: Object, default: null },
@@ -31,7 +32,7 @@ const mode = ref("once"); // "once" | "daily"
 const currentPrice = computed(() => props.stock?.price || 0);
 const isHK = computed(() => {
   const s = props.stock;
-  return s && (s.market === "HK" || (s.code && s.code.length === 5));
+  return !!s && (s.market === "HK" || isHKCode(s.code));
 });
 const currencySymbol = computed(() => (isHK.value ? "HK$" : "¥"));
 

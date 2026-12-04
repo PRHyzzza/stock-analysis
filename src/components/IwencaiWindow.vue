@@ -592,10 +592,10 @@ function isNumCol(col) {
       </section>
 
       <!-- 空状态 -->
-      <div v-else-if="!loading && !error" class="empty-state">
-        <div class="empty-icon">🔍</div>
-        <p class="empty-title">输入选股条件开始查询</p>
-        <p class="empty-sub">点击结果行可联动主窗口查看个股详情</p>
+      <div v-else-if="!loading && !error" class="state-block empty-card">
+        <div class="state-icon">🔍</div>
+        <p class="state-text">输入选股条件开始查询</p>
+        <p class="state-sub">点击结果行可联动主窗口查看个股详情</p>
       </div>
     </div>
   </div>
@@ -668,7 +668,7 @@ function isNumCol(col) {
 }
 
 .search-btn:hover:not(:disabled) {
-  background: #2a2d31;
+  background: var(--ink-deep);
 }
 
 .search-btn:active:not(:disabled) {
@@ -705,7 +705,7 @@ function isNumCol(col) {
 }
 .ai-optimize-btn:hover:not(:disabled) {
   background: var(--rust);
-  color: #fff;
+  color: var(--white);
 }
 .ai-optimize-btn:active:not(:disabled) {
   transform: scale(0.98);
@@ -725,7 +725,7 @@ function isNumCol(col) {
   flex-shrink: 0;
 }
 .ai-optimize-btn:hover:not(:disabled) .ai-opt-spinner {
-  border-color: #fff;
+  border-color: var(--white);
   border-top-color: transparent;
 }
 
@@ -734,23 +734,23 @@ function isNumCol(col) {
   margin-top: 10px;
   padding: 7px 12px;
   border-radius: var(--radius-xs);
-  background: rgba(220, 38, 38, 0.06);
-  border: 1px solid rgba(220, 38, 38, 0.18);
+  background: var(--danger-wash);
+  border: 1px solid var(--danger-edge);
   color: var(--danger-ink);
   font-size: 12px;
   line-height: 1.5;
 }
 .ai-hint.ok {
-  background: rgba(39, 174, 96, 0.06);
-  border-color: rgba(39, 174, 96, 0.25);
+  background: var(--success-wash);
+  border-color: var(--success-edge);
   color: var(--green);
 }
 
 .spinner {
   width: 12px;
   height: 12px;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #fff;
+  border: 2px solid var(--white-edge);
+  border-top-color: var(--white);
   border-radius: 50%;
   animation: spin 0.7s linear infinite;
 }
@@ -903,9 +903,9 @@ function isNumCol(col) {
   transition: all var(--transition-fast);
 }
 .history-chip-del:hover {
-  border-color: rgba(220, 38, 38, 0.4);
+  border-color: var(--danger-edge);
   color: var(--danger-ink);
-  background: rgba(220, 38, 38, 0.06);
+  background: var(--danger-wash);
 }
 
 .history-clear {
@@ -921,7 +921,7 @@ function isNumCol(col) {
 }
 .history-clear:hover {
   color: var(--danger-ink);
-  background: rgba(220, 38, 38, 0.06);
+  background: var(--danger-wash);
 }
 
 /* ===== 错误横幅（复用 modal.css 视觉） ===== */
@@ -930,8 +930,8 @@ function isNumCol(col) {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  background: rgba(220, 38, 38, 0.06);
-  border: 1px solid rgba(220, 38, 38, 0.18);
+  background: var(--danger-wash);
+  border: 1px solid var(--danger-edge);
   border-radius: var(--radius-md);
   flex-shrink: 0;
 }
@@ -1053,29 +1053,29 @@ function isNumCol(col) {
 }
 .ai-analyze-btn:hover:not(:disabled) {
   background: var(--rust);
-  color: #fff;
+  color: var(--white);
 }
 .ai-analyze-btn.sent {
-  border-color: rgba(39, 174, 96, 0.35);
-  background: rgba(39, 174, 96, 0.06);
+  border-color: var(--success-edge);
+  background: var(--success-wash);
   color: var(--green);
 }
 
 /* 危险操作：覆盖会先清空原有自选池，默认红描边，确认态实心 */
 .paper-replace-btn {
-  border-color: rgba(220, 38, 38, 0.32);
+  border-color: var(--danger-edge);
   color: var(--danger-ink);
 }
 .paper-replace-btn:hover:not(:disabled) {
   border-color: var(--danger-ink);
-  background: rgba(220, 38, 38, 0.06);
+  background: var(--danger-wash);
   color: var(--danger-ink);
 }
 .paper-replace-btn.confirming,
 .paper-replace-btn.confirming:hover:not(:disabled) {
   border-color: var(--danger-ink);
   background: var(--danger-ink);
-  color: #fff;
+  color: var(--white);
   font-weight: 600;
 }
 
@@ -1155,11 +1155,11 @@ function isNumCol(col) {
 }
 
 .result-table tbody .result-row:hover > td:first-child {
-  background: rgba(93, 42, 26, 0.05);
+  background: var(--rust-wash);
 }
 
 .result-table tbody .result-row:active > td:first-child {
-  background: rgba(93, 42, 26, 0.08);
+  background: var(--rust-wash-strong);
 }
 
 /* 空结果行（查询有返回但一行都没选中） */
@@ -1181,11 +1181,11 @@ function isNumCol(col) {
 }
 
 .result-row:hover {
-  background: rgba(93, 42, 26, 0.05);
+  background: var(--rust-wash);
 }
 
 .result-row:active {
-  background: rgba(93, 42, 26, 0.08);
+  background: var(--rust-wash-strong);
 }
 
 /* ===== 固定操作列（加入自选） ===== */
@@ -1207,11 +1207,11 @@ function isNumCol(col) {
 }
 
 .result-row:hover .td-sticky {
-  background: rgba(93, 42, 26, 0.05);
+  background: var(--rust-wash);
 }
 
 .result-row:active .td-sticky {
-  background: rgba(93, 42, 26, 0.08);
+  background: var(--rust-wash-strong);
 }
 
 .star-btn {
@@ -1237,9 +1237,9 @@ function isNumCol(col) {
 }
 
 .star-btn.added {
-  border-color: rgba(39, 174, 96, 0.35);
+  border-color: var(--success-edge);
   color: var(--green);
-  background: rgba(39, 174, 96, 0.06);
+  background: var(--success-wash);
   cursor: default;
 }
 
@@ -1292,34 +1292,12 @@ function isNumCol(col) {
   font-size: 12px;
 }
 
-/* ===== 空状态 ===== */
-.empty-state {
+/* ===== 空状态：排版走全局 .state-block，这里只补卡片外观 ===== */
+.empty-card {
   flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   min-height: 240px;
   background: var(--card-bg);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-card);
-}
-
-.empty-icon {
-  font-size: 30px;
-  margin-bottom: 6px;
-  opacity: 0.85;
-}
-
-.empty-title {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.empty-sub {
-  font-size: 12px;
-  color: var(--text-muted);
 }
 </style>

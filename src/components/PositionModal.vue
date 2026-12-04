@@ -1,6 +1,6 @@
 <script setup>
 import { ref } from "vue";
-import { signChar, fmtPct, trendClass } from "../utils/format";
+import { signChar, fmtPct, fmtNum, trendClass } from "../utils/format";
 import { usePositions } from "../composables/usePositions.js";
 import ConfirmDialog from "./ConfirmDialog.vue";
 import PositionForm from "./PositionForm.vue";
@@ -109,13 +109,13 @@ function handleCancelRemove() {
             </div>
             <div class="summary-item">
               <span class="summary-label">总盈亏</span>
-              <span class="summary-value" :class="totalProfit >= 0 ? 'up' : 'down'">
+              <span class="summary-value" :class="trendClass(totalProfit)">
                 {{ signChar(totalProfit) }}¥{{ Math.abs(totalProfit).toFixed(2) }}
               </span>
             </div>
             <div class="summary-item">
               <span class="summary-label">盈亏率</span>
-              <span class="summary-value" :class="totalProfitPct >= 0 ? 'up' : 'down'">
+              <span class="summary-value" :class="trendClass(totalProfitPct)">
                 {{ fmtPct(totalProfitPct) }}
               </span>
             </div>
@@ -125,9 +125,9 @@ function handleCancelRemove() {
           </div>
 
           <!-- 持仓列表 -->
-          <div v-if="positionStats.length === 0" class="position-empty">
-            <span>暂无持仓记录</span>
-            <span class="empty-hint">点击下方按钮添加</span>
+          <div v-if="positionStats.length === 0" class="state-block">
+            <span class="state-text">暂无持仓记录</span>
+            <span class="state-sub">点击下方按钮添加</span>
           </div>
 
           <div v-else class="position-list">
@@ -148,8 +148,8 @@ function handleCancelRemove() {
                 <span class="position-buy-date" v-if="p.buyDate">{{ p.buyDate }}</span>
               </div>
               <div class="position-meta">
-                <span class="position-detail">成本 {{ p.currency }}{{ (p.buyPrice || 0).toFixed(2) }}</span>
-                <span class="position-detail">现价 {{ p.currency }}{{ (p.currentPrice || 0).toFixed(2) }}</span>
+                <span class="position-detail">成本 {{ p.currency }}{{ fmtNum(p.buyPrice) }}</span>
+                <span class="position-detail">现价 {{ p.currency }}{{ fmtNum(p.currentPrice) }}</span>
                 <span class="position-detail">{{ p.quantity || 0 }} 股</span>
               </div>
               <div class="position-profit" :class="trendClass(p.profit)">
@@ -258,23 +258,6 @@ function handleCancelRemove() {
   margin-top: -8px;
 }
 
-/* ===== 空状态 ===== */
-.position-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 120px;
-  padding: 40px 0;
-  color: var(--text-muted);
-  font-size: 13px;
-  gap: 6px;
-}
-.empty-hint {
-  font-size: 12px;
-  opacity: 0.6;
-}
-
 /* ===== 持仓列表 ===== */
 .position-list {
   display: flex;
@@ -354,7 +337,7 @@ function handleCancelRemove() {
 
 .position-profit.up { color: var(--red); }
 .position-profit.down { color: var(--green); }
-.position-profit.flat { color: var(--text-secondary); }
+.position-profit.flat { color: var(--text-muted); }
 
 .position-remove {
   width: 24px;

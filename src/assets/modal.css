@@ -128,8 +128,8 @@
   gap: 6px;
   padding: 10px 16px;
   margin: 12px 20px 0;
-  background: rgba(220, 38, 38, 0.08);
-  border: 1px solid rgba(220, 38, 38, 0.2);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-edge);
   border-radius: var(--radius-md);
   flex-shrink: 0;
 }
@@ -157,27 +157,7 @@
   flex-shrink: 0;
 }
 
-/* ===== 涨跌颜色（全局复用） ===== */
-.up {
-  color: var(--red);
-}
-
-.down {
-  color: var(--green);
-}
-
-/* ===== 动画（全局注册一次） ===== */
-@keyframes fadeIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes slideUp {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-@keyframes spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
+/* ===== 涨跌颜色与动画 =====
+   `.up` / `.down` / `.flat` 与 `fadeIn` / `slideUp` / `spin` 均已在
+   `main.css` 全局定义（`main.js` 先加载 main.css，本文件随后由各弹窗 @import）。
+   此处不再重复：重复定义会让「0 涨跌」等口径在两处各写一遍而逐渐走样。 */
