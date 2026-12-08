@@ -16,7 +16,7 @@ async function scanNow() {
   scanHint.value = row
     ? row.status === "error"
       ? `失败：${row.error}`
-      : `${row.bought || 0} 笔成交 · 候选 ${row.candidates || 0} 只`
+      : `买 ${row.bought || 0} · 卖 ${row.sold || 0} · 候选 ${row.candidates || 0} 只`
     : res.skipped || "当前时段不可扫描";
 }
 
@@ -75,14 +75,14 @@ function doImport() {
     <div class="panel">
       <div class="panel-title">自动交易</div>
       <div class="form-row">
-        <label>自动买入</label>
+        <label>自动交易</label>
         <input type="checkbox" :checked="auto.enabled" @change="toggleAuto($event.target.checked)" />
       </div>
       <div class="form-row">
         <label>扫描间隔（分钟）</label>
         <input type="number" min="1" max="30" :value="Math.round((auto.intervalMs || 300000) / 60000)" @change="setIntervalMs($event.target.value)" />
       </div>
-      <div class="note">盘中定时扫描；午休只评分不下单；卖出仍手动。</div>
+      <div class="note">盘中定时扫描；午休只评分不下单。卖出规则（止盈/止损/持有到期）在下方策略参数里配置。</div>
       <div class="note" v-if="auto.screenerCount || auto.screenerError">
         问财候选 {{ auto.screenerCount || 0 }} 只<span v-if="auto.screenerError"> · {{ auto.screenerError }}</span>
       </div>

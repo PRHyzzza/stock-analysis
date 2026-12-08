@@ -7,7 +7,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { planAutoBuys, scoreGroupCandidates, summarizeAutoBuys } from "../src/utils/paperAutoBuy.js";
+import {
+  planAutoBuys,
+  planAutoSells,
+  scoreGroupCandidates,
+  summarizeAutoBuys,
+  summarizeAutoRound,
+} from "../src/utils/paperAutoBuy.js";
 import { createGroup } from "../src/utils/paperGroups.js";
 
 function makeBars(n = 80, start = 10, step = 0.1) {
@@ -134,6 +140,106 @@ test("计划 — 资金不足时跳过，不透支", () => {
   });
   assert.equal(res.buys.length, 0);
   assert.equal(res.account.cash >= 0, true, "不透支");
+});
+
+function buyOne(price = 20) {
+  const group = createGroup({ id: "g1", config: { initialCash: 100000 } });
+  const res = planAutoBuys(group, {
+    candidates: [{ code: "600519", name: "A", score: 90 }],
+    quotesByCode: { "600519": makeQuote(price) },
+    date: "2026-12-08",
+    time: "10:00",
+  });
+  assert.equal(res.buys.length, 1, "准备持仓");
+  return res.account;
+}
+
+test("卖出 — 止损触发，现金增加、持仓清空、T+1 已解锁", () => {
+  const held = buyOne(20);
+  const res = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(18) },
+    date: "2026-12-09",
+    time: "10:00",
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.sells.length, 1);
+  assert.equal(res.sells[0].reason, "stopLoss");
+  assert.equal(res.account.positions.length, 0, "整仓卖出");
+  assert.ok(res.account.cash > held.cash, "现金回笼");
+  const sellTrade = res.account.trades.find((t) => t.side === "sell");
+  assert.equal(sellTrade.meta.source, "auto");
+  assert.equal(sellTrade.meta.exitReason, "stopLoss");
+});
+
+test("卖出 — 当日买入受 T+1 锁定，同日不卖", () => {
+  const held = buyOne(20);
+  const res = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(18) },
+    date: "2026-12-08",
+    time: "10:00",
+  });
+  assert.equal(res.sells.length, 0);
+  assert.match(res.skipped[0].reason, /T\+1/);
+  assert.equal(res.account.positions.length, 1, "持仓保留");
+});
+
+test("卖出 — 涨幅未达止盈不卖；达到止盈卖出", () => {
+  const held = buyOne(20);
+  const below = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(21.5) },
+    date: "2026-12-09",
+    strategy: { type: "score", exit: { takeProfitPct: 10, stopLossPct: 5 } },
+  });
+  assert.equal(below.sells.length, 0, "约 +7% 不动");
+
+  const above = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(22.5) },
+    date: "2026-12-09",
+    strategy: { type: "score", exit: { takeProfitPct: 10, stopLossPct: 5 } },
+  });
+  assert.equal(above.sells.length, 1);
+  assert.equal(above.sells[0].reason, "takeProfit");
+});
+
+test("卖出 — 最长持有到期触发；自动卖出关闭则不卖", () => {
+  const held = buyOne(20);
+  const res = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(20.1) },
+    date: "2026-12-09",
+    strategy: { type: "score", exit: { enabled: true, takeProfitPct: 0, stopLossPct: 0, maxHoldDays: 1 } },
+  });
+  assert.equal(res.sells.length, 1);
+  assert.equal(res.sells[0].reason, "maxHold");
+
+  const off = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(20.1) },
+    date: "2026-12-09",
+    strategy: { type: "score", exit: { enabled: false, maxHoldDays: 1 } },
+  });
+  assert.equal(off.sells.length, 0);
+  assert.match(off.reason, /未开启/);
+});
+
+test("买入 — 当日自动卖出的代码不再买回", () => {
+  const group = createGroup({ id: "g1", config: { initialCash: 100000 } });
+  const res = planAutoBuys(group, {
+    candidates: [{ code: "600519", name: "A", score: 90 }],
+    quotesByCode: { "600519": makeQuote(20) },
+    date: "2026-12-08",
+    excludeCodes: ["600519"],
+  });
+  assert.equal(res.buys.length, 0);
+  assert.ok(res.skipped.some((s) => /自动卖出/.test(s.reason)));
+});
+
+test("摘要 — 自动交易合并卖出与买入", () => {
+  const held = buyOne(20);
+  const sell = planAutoSells(held, {
+    quotesByCode: { "600519": makeQuote(18) },
+    date: "2026-12-09",
+  });
+  const text = summarizeAutoRound(sell, { buys: [] });
+  assert.match(text, /卖出 1 只（止损 1）/);
 });
 
 test("摘要 — 含买入数量与跳过数", () => {

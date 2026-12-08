@@ -4,10 +4,14 @@
  *
  * 只负责展示与提交 patch；归一化与持久化在 paperGroups / usePaperAccount。
  */
+import { computed } from "vue";
+
 const props = defineProps({
   strategy: { type: Object, required: true },
 });
 const emit = defineEmits(["update", "update-auto"]);
+
+const exit = computed(() => props.strategy.exit || {});
 
 function num(v, fallback = 0) {
   const n = Number(v);
@@ -28,6 +32,9 @@ function patchHot(key, value) {
 }
 function patchScreener(key, value) {
   emit("update", { screener: { ...props.strategy.screener, [key]: value } });
+}
+function patchExit(key, value) {
+  emit("update", { exit: { ...exit.value, [key]: value } });
 }
 </script>
 
@@ -118,6 +125,28 @@ function patchScreener(key, value) {
       <label>现金保留（%）</label>
       <input type="number" min="0" max="90" :value="strategy.risk.minCashReservePct" @change="patchRisk('minCashReservePct', Number($event.target.value))" />
     </div>
+
+    <div class="form-row">
+      <label>自动卖出</label>
+      <input type="checkbox" :checked="exit.enabled !== false" @change="patchExit('enabled', $event.target.checked)" />
+    </div>
+    <template v-if="exit.enabled !== false">
+      <div class="form-row">
+        <label>止盈（%）</label>
+        <input type="number" min="0" max="200" :value="exit.takeProfitPct" @change="patchExit('takeProfitPct', Number($event.target.value))" />
+      </div>
+      <div class="form-row">
+        <label>止损（%）</label>
+        <input type="number" min="0" max="50" :value="exit.stopLossPct" @change="patchExit('stopLossPct', Number($event.target.value))" />
+      </div>
+      <div class="form-row">
+        <label>最长持有（天）</label>
+        <input type="number" min="0" max="365" :value="exit.maxHoldDays" @change="patchExit('maxHoldDays', Number($event.target.value))" />
+      </div>
+      <div class="form-row wide">
+        <span class="form-note">0 表示该条不启用；持有天数按自然日，达到即整仓卖出。</span>
+      </div>
+    </template>
   </div>
 </template>
 
@@ -152,5 +181,10 @@ function patchScreener(key, value) {
 .form-row.wide input[type="text"] {
   flex: 1;
   width: auto;
+}
+.form-note {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }
 </style>

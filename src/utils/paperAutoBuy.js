@@ -14,7 +14,7 @@
  */
 import { MIN_SCORE_BARS, scoreBars } from "./paperScore.js";
 import { scoreHotCandidate } from "./hotSelect.js";
-import { applyOrder, floorLot, previewOrder } from "./paperEngine.js";
+import { applyOrder, floorLot, previewOrder, sellableShares } from "./paperEngine.js";
 import { normalizeStrategy, strategyThresholds } from "./paperGroups.js";
 
 function nz(v, fallback = 0) {
@@ -176,6 +176,7 @@ export function scoreGroupCandidates(input = {}) {
  *   time?: string,
  *   session?: "continuous"|"afterHours",
  *   strategy?: object|null,
+ *   excludeCodes?: string[],
  * }} req
  * @returns {{
  *   ok: boolean, reason: string, account: object,
@@ -195,6 +196,9 @@ export function planAutoBuys(group, req = {}) {
     .filter((c) => c && /^\d{6}$/.test(String(c.code ?? "")))
     .slice()
     .sort((a, b) => (nz(b.score) - nz(a.score)) || (String(a.code) < String(b.code) ? -1 : String(a.code) > String(b.code) ? 1 : 0));
+  const excludeCodes = new Set(
+    (Array.isArray(req.excludeCodes) ? req.excludeCodes : []).map((c) => String(c ?? "").trim()).filter(Boolean)
+  );
 
   const fail = (reason) => ({
     ok: false,
@@ -241,6 +245,10 @@ export function planAutoBuys(group, req = {}) {
     const price = quotePrice(quotes[code]);
     if (nz(candidate.score) < th.minScore) {
       skipped.push({ code, name, reason: `分数 ${round2(candidate.score)} 低于门槛 ${th.minScore}` });
+      continue;
+    }
+    if (excludeCodes.has(code)) {
+      skipped.push({ code, name, reason: "今日已自动卖出" });
       continue;
     }
     if (th.oncePerCodePerDay && codesBoughtToday.has(code)) {
@@ -366,6 +374,211 @@ export function planAutoBuys(group, req = {}) {
       missingPrices: Array.from(new Set([...before.missing, ...after.missing])),
     },
   };
+}
+
+/** 卖出原因的中文标签（UI / lastResult 用） */
+export const EXIT_REASON_LABELS = Object.freeze({
+  stopLoss: "止损",
+  takeProfit: "止盈",
+  maxHold: "持有到期",
+});
+
+function daysHeld(from, to) {
+  if (!from || !to) return null;
+  const a = Date.parse(`${from}T00:00:00`);
+  const b = Date.parse(`${to}T00:00:00`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+  return Math.max(0, Math.round((b - a) / 86400000));
+}
+
+/**
+ * 自动卖出计划（纯函数；不修改入参 group）
+ *
+ * 规则优先级：止损 > 止盈 > 持有到期（同一持仓一日只卖一次）。
+ * 只卖「可卖股数」（T+1 锁定部分跳过），成交口径与手动卖出完全一致。
+ *
+ * @param {object} group
+ * @param {{
+ *   quotesByCode?: Object<string,object>,
+ *   date: string,
+ *   time?: string,
+ *   session?: "continuous"|"afterHours",
+ *   strategy?: object|null,
+ * }} req
+ * @returns {{
+ *   ok: boolean, reason: string, account: object,
+ *   sells: Array, skipped: Array<{code:string,name:string,reason:string}>,
+ *   intake: { positionsBefore:number, positionsAfter:number, cashBefore:number, cashAfter:number },
+ * }}
+ */
+export function planAutoSells(group, req = {}) {
+  const date = String(req.date ?? "");
+  const time = String(req.time ?? "");
+  const session = req.session === "afterHours" ? "afterHours" : "continuous";
+  const quotes = req.quotesByCode || {};
+  const strategy = normalizeStrategy(req.strategy || group?.strategy);
+  const exit = strategy.exit;
+
+  const fail = (reason) => ({
+    ok: false,
+    reason,
+    account: group,
+    sells: [],
+    skipped: [],
+    intake: {
+      positionsBefore: group?.positions?.length || 0,
+      positionsAfter: group?.positions?.length || 0,
+      cashBefore: nz(group?.cash),
+      cashAfter: nz(group?.cash),
+    },
+  });
+
+  if (!date) return fail("缺少交易日期");
+  if (!group || typeof group !== "object") return fail("账户无效");
+  if (!exit.enabled) return fail("自动卖出未开启");
+  if (!(exit.stopLossPct > 0) && !(exit.takeProfitPct > 0) && !(exit.maxHoldDays > 0)) {
+    return fail("未设置卖出条件");
+  }
+
+  const sells = [];
+  const skipped = [];
+  const positionsBefore = (group.positions || []).length;
+  const cashBefore = nz(group.cash);
+  let nextAcct = group;
+
+  for (const pos of Array.isArray(group.positions) ? group.positions : []) {
+    const code = String(pos?.code ?? "");
+    const name = String(pos?.name ?? "");
+    if (!/^\d{6}$/.test(code)) continue;
+
+    const price = quotePrice(quotes[code]);
+    if (price == null) {
+      skipped.push({ code, name, reason: "无有效行情（停牌或未取到报价）" });
+      continue;
+    }
+    const volume = quotes[code]?.volume;
+    if (volume != null && Number.isFinite(Number(volume)) && Number(volume) <= 0) {
+      skipped.push({ code, name, reason: "成交量为 0（疑似停牌）" });
+      continue;
+    }
+
+    const cost = nz(pos?.costPrice);
+    const pnlPct = cost > 0 ? ((price - cost) / cost) * 100 : null;
+    const held = daysHeld(String(pos?.openDate ?? ""), date);
+    let reason = "";
+    if (exit.stopLossPct > 0 && pnlPct != null && pnlPct <= -exit.stopLossPct) reason = "stopLoss";
+    else if (exit.takeProfitPct > 0 && pnlPct != null && pnlPct >= exit.takeProfitPct) reason = "takeProfit";
+    else if (exit.maxHoldDays > 0 && held != null && held >= exit.maxHoldDays) reason = "maxHold";
+    if (!reason) continue;
+
+    const shares = sellableShares(pos, date);
+    if (shares <= 0) {
+      skipped.push({ code, name, reason: "当日买入被 T+1 锁定，今日不可卖" });
+      continue;
+    }
+
+    const quote = {
+      price,
+      prevClose: quotes[code]?.prevClose,
+      high: quotes[code]?.high,
+      low: quotes[code]?.low,
+      volume,
+    };
+    const order = previewOrder(nextAcct, {
+      side: "sell",
+      code,
+      name,
+      quote,
+      shares,
+      date,
+      session,
+      meta: {
+        source: "auto",
+        groupId: group.id || "",
+        exitReason: reason,
+        pnlPct: pnlPct == null ? null : round2(pnlPct),
+        holdDays: held,
+        at: time,
+      },
+    });
+    if (!order.ok) {
+      skipped.push({ code, name, reason: order.reason || "预校验未通过" });
+      continue;
+    }
+    // 卖出单的 meta 由计划器补上（previewOrder 的卖出分支默认不带 meta）
+    order.meta = {
+      source: "auto",
+      groupId: group.id || "",
+      exitReason: reason,
+      pnlPct: pnlPct == null ? null : round2(pnlPct),
+      holdDays: held,
+      at: time,
+    };
+    const res = applyOrder(nextAcct, order, { date, time });
+    if (!res.account) {
+      skipped.push({ code, name, reason: res.error || "成交失败" });
+      continue;
+    }
+    nextAcct = res.account;
+    sells.push({
+      code,
+      name,
+      reason,
+      label: EXIT_REASON_LABELS[reason] || reason,
+      price: order.price,
+      shares: order.shares,
+      amount: order.amount,
+      feeTotal: order.feeTotal,
+      pnlPct: pnlPct == null ? null : round2(pnlPct),
+      holdDays: held,
+      order,
+      trade: res.trade,
+    });
+  }
+
+  return {
+    ok: sells.length > 0,
+    reason: sells.length ? "" : (skipped[0]?.reason || "没有触发卖出条件"),
+    account: nextAcct,
+    sells,
+    skipped,
+    intake: {
+      positionsBefore,
+      positionsAfter: (nextAcct.positions || []).length,
+      cashBefore,
+      cashAfter: nz(nextAcct.cash),
+    },
+  };
+}
+
+/** 一轮自动卖出的一行摘要（UI / lastResult 用） */
+export function summarizeAutoSells(result) {
+  if (!result) return "";
+  const sells = Array.isArray(result.sells) ? result.sells : [];
+  if (!sells.length) return result.reason ? `未卖出：${result.reason}` : "未卖出";
+  const counts = {};
+  for (const s of sells) counts[s.label] = (counts[s.label] || 0) + 1;
+  const desc = Object.entries(counts).map(([label, n]) => `${label} ${n}`).join("、");
+  return `卖出 ${sells.length} 只（${desc}）`;
+}
+
+/** 一轮自动交易的摘要：卖出 + 买入 */
+export function summarizeAutoRound(sellResult, buyResult) {
+  const sells = Array.isArray(sellResult?.sells) ? sellResult.sells : [];
+  const buys = Array.isArray(buyResult?.buys) ? buyResult.buys : [];
+  if (!sells.length && !buys.length) {
+    const reason = buyResult?.reason || sellResult?.reason || "";
+    return reason ? `未交易：${reason}` : "未交易";
+  }
+  const parts = [];
+  if (sells.length) {
+    const counts = {};
+    for (const s of sells) counts[s.label] = (counts[s.label] || 0) + 1;
+    const desc = Object.entries(counts).map(([label, n]) => `${label} ${n}`).join("、");
+    parts.push(`卖出 ${sells.length} 只（${desc}）`);
+  }
+  if (buys.length) parts.push(`买入 ${buys.length} 只（${buys.map((b) => b.code).join("、")}）`);
+  return parts.join("；");
 }
 
 /** 一轮自动买入的一行摘要（UI / lastResult 用） */

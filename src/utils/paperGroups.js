@@ -43,6 +43,13 @@ export const DEFAULT_GROUP_STRATEGY = Object.freeze({
   scoreConfig: DEFAULT_SCORE_CONFIG,
   /** 热榜选股分参数 */
   hotConfig: DEFAULT_HOT_SELECT_CONFIG,
+  /** 自动卖出规则（0 = 该条不启用；持有天数为自然日） */
+  exit: {
+    enabled: true,
+    takeProfitPct: 10,
+    stopLossPct: 5,
+    maxHoldDays: 0,
+  },
   /** 风险与交易约束 */
   risk: {
     maxPositions: 5,
@@ -70,6 +77,17 @@ export const DEFAULT_GROUP_STRATEGY = Object.freeze({
   useSentiment: true,
   useSector: true,
 });
+
+/** 自动卖出规则归一化（0 表示该条不启用） */
+export function normalizeExit(raw = {}) {
+  const src = isPlainObject(raw) ? raw : {};
+  return {
+    enabled: src.enabled !== false,
+    takeProfitPct: clampNumber(src.takeProfitPct, 0, 200, DEFAULT_GROUP_STRATEGY.exit.takeProfitPct),
+    stopLossPct: clampNumber(src.stopLossPct, 0, 50, DEFAULT_GROUP_STRATEGY.exit.stopLossPct),
+    maxHoldDays: Math.round(clampNumber(src.maxHoldDays, 0, 365, DEFAULT_GROUP_STRATEGY.exit.maxHoldDays)),
+  };
+}
 
 /** 默认自动交易状态（默认关闭；UI 显式开启） */
 export const DEFAULT_GROUP_AUTO = Object.freeze({
@@ -131,6 +149,7 @@ export function normalizeStrategy(raw = {}) {
     scoreConfig: normalizeScoreConfig(src.scoreConfig),
     hotConfig: normalizeHotSelectConfig(src.hotConfig),
     screener: normalizeScreener(src.screener, type),
+    exit: normalizeExit(src.exit),
     risk: {
       maxPositions: Math.round(clampNumber(risk.maxPositions, 1, 20, DEFAULT_GROUP_STRATEGY.risk.maxPositions)),
       maxBuysPerDay: Math.round(clampNumber(risk.maxBuysPerDay, 1, 100, DEFAULT_GROUP_STRATEGY.risk.maxBuysPerDay)),
@@ -202,6 +221,7 @@ export function strategyThresholds(strategy) {
     targetPct: s.sizing.targetPct,
     cashPct: s.sizing.cashPct,
     maxPositionPct: s.sizing.maxPositionPct,
+    exit: s.exit,
   };
 }
 

@@ -132,7 +132,7 @@ const titles = { create: "新建分组", rename: "重命名分组", delete: "删
         @click="emit('select', g.id)"
       >
         <div class="group-top">
-          <span class="group-dot" :class="{ on: autoOn(g) }" :title="autoOn(g) ? '自动买入已开启' : '自动买入未开启'"></span>
+          <span class="group-dot" :class="{ on: autoOn(g) }" :title="autoOn(g) ? '自动交易已开启' : '自动交易未开启'"></span>
           <span class="group-name" title="双击重命名" @dblclick.stop="openRename(g)">{{ g.name }}</span>
           <div class="row-actions">
             <button class="row-act" title="重命名" aria-label="重命名" @click.stop="openRename(g)">✎</button>

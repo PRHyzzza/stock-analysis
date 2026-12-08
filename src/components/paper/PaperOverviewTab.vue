@@ -3,7 +3,7 @@
  * PaperOverviewTab.vue — 总览 + 手动下单票据
  *
  * 手动买卖只走 usePaperAccount（实时价 + previewOrder + applyOrder），
- * 自动买入不影响本表单；卖出始终手动。
+ * 自动交易不影响本表单的手动下单。
  */
 import { ref, computed } from "vue";
 import { usePaperAccount } from "../../composables/usePaperAccount.js";

@@ -137,6 +137,22 @@ test("策略 — strategyThresholds 双口径统一出口", () => {
   assert.equal(hot.maxPicks, 4);
 });
 
+test("退出 — 默认止盈 10% / 止损 5% / 持有天数关闭，非法值夹紧", () => {
+  const s = normalizeStrategy({});
+  assert.equal(s.exit.enabled, true);
+  assert.equal(s.exit.takeProfitPct, 10);
+  assert.equal(s.exit.stopLossPct, 5);
+  assert.equal(s.exit.maxHoldDays, 0, "0 表示不启用持有到期");
+
+  const c = normalizeStrategy({
+    exit: { enabled: false, takeProfitPct: -1, stopLossPct: 999, maxHoldDays: 999 },
+  });
+  assert.equal(c.exit.enabled, false);
+  assert.equal(c.exit.takeProfitPct, 0, "负值回退到 0（关闭该条）");
+  assert.equal(c.exit.stopLossPct, 50, "止损上限 50%");
+  assert.equal(c.exit.maxHoldDays, 365);
+});
+
 test("自动 — normalizeAuto 默认关闭、间隔夹在 1–30 分钟", () => {
   const off = normalizeAuto();
   assert.equal(off.enabled, false);

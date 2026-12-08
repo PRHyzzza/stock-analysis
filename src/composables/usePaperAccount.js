@@ -65,7 +65,7 @@ import {
   updateGroupConfig,
   updateGroupStrategy,
 } from "../utils/paperGroups.js";
-import { planAutoBuys, scoreGroupCandidates, summarizeAutoBuys } from "../utils/paperAutoBuy.js";
+import { planAutoBuys, planAutoSells, scoreGroupCandidates, summarizeAutoRound } from "../utils/paperAutoBuy.js";
 
 /** 文档持久化键（v3） */
 const STORE_KEY = "stock-analysis-paper-v3";
@@ -985,8 +985,15 @@ export function usePaperAccount() {
         }
       }
 
-      // 共享输入：一次性批量行情
-      const allCodes = Array.from(new Set(targetIds.flatMap((id) => (findGroupById(store.value, id)?.pool || []).map((p) => p.code))));
+      // 共享输入：一次性批量行情（池内候选 + 现有持仓，卖出也需要报价）
+      const allCodes = Array.from(
+        new Set(
+          targetIds.flatMap((id) => {
+            const g = findGroupById(store.value, id);
+            return [...(g?.pool || []).map((p) => p.code), ...(g?.positions || []).map((p) => p.code)];
+          })
+        )
+      );
       const quotesByCode = {};
       try {
         const quotes = await invoke("get_stock_quotes_batch", { codes: allCodes });
@@ -1027,16 +1034,32 @@ export function usePaperAccount() {
             quotesByCode,
             context,
           });
-          const planned = st.state === "break"
-            ? { ok: false, reason: "午休只评分，不下单", buys: [], skipped: [], account: group }
-            : planAutoBuys(group, {
-                candidates: scored.candidates,
+          // 先卖出（锁定利润/止损、释放现金），再买入；break 只评分不下单
+          const sellPlan = st.state === "break"
+            ? { ok: false, reason: "午休只评分，不下单", sells: [], skipped: [], account: group }
+            : planAutoSells(group, {
                 quotesByCode,
                 date: getToday(),
                 time: hhmm(),
                 session: "continuous",
               });
-          const status = st.state === "break" ? "scored" : planned.ok ? "ok" : "skipped";
+          const afterSells = sellPlan.account || group;
+          // 当日所有自动卖出过的代码都不再买回（含更早几轮扫描），避免同一只来回打
+          const autoSoldToday = (afterSells.trades || [])
+            .filter((t) => t?.side === "sell" && t.date === getToday() && t.meta?.source === "auto")
+            .map((t) => String(t.code));
+          const planned = st.state === "break"
+            ? { ok: false, reason: "午休只评分，不下单", buys: [], skipped: [], account: afterSells }
+            : planAutoBuys(afterSells, {
+                candidates: scored.candidates,
+                quotesByCode,
+                date: getToday(),
+                time: hhmm(),
+                session: "continuous",
+                excludeCodes: Array.from(new Set([...autoSoldToday, ...sellPlan.sells.map((s) => s.code)])),
+              });
+          const traded = planned.buys.length > 0 || sellPlan.sells.length > 0;
+          const status = st.state === "break" ? "scored" : traded ? "ok" : "skipped";
           const nextStore = updateGroup(store.value, id, (g) => ({
             ...g,
             cash: planned.account.cash,
@@ -1055,7 +1078,11 @@ export function usePaperAccount() {
                 scanned: codes.length,
                 candidates: scored.candidates.length,
                 bought: planned.buys.length,
+                sold: sellPlan.sells.length,
+                buyCodes: planned.buys.map((b) => b.code),
+                sellCodes: sellPlan.sells.map((s) => s.code),
                 skipped: planned.skipped.length,
+                sellSkipped: sellPlan.skipped.length,
                 reason: planned.reason,
                 breakOnly: st.state === "break",
               },
@@ -1070,7 +1097,8 @@ export function usePaperAccount() {
             scanned: codes.length,
             candidates: scored.candidates.length,
             bought: planned.buys.length,
-            summary: summarizeAutoBuys(planned),
+            sold: sellPlan.sells.length,
+            summary: summarizeAutoRound(sellPlan, planned),
             equity: Math.round(equity),
           });
         } catch (e) {

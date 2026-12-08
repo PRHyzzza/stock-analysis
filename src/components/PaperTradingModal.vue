@@ -2,14 +2,14 @@
 /**
  * PaperTradingModal.vue — 模拟盘多分组面板（shell）
  *
- * 模型：每组一个独立子账户；用户手动买卖，或每组开启「盘中定时自动买入」。
- * 自动买入只做买入（无自动卖出/止损），break 只评分不下单。
+ * 模型：每组一个独立子账户；用户手动买卖，或每组开启「盘中定时自动交易」。
+ * 自动交易 = 按策略打分买入 + 按止盈/止损/持有到期规则卖出；break 只评分不下单。
  *
  * 口径如实披露（面板底部常显）：
  *   - 连续竞价：成交价 = 下单那刻最新价 ± 单边滑点，夹在当日高低与涨跌停之间
  *   - 盘后固定价格交易（15:05–15:30）：成交价 = 当日收盘价，不加滑点
  *   - 涨停不可买、跌停不可卖；A 股 T+1；费用全额计入
- *   - 自动买入用同一套成交口径，卖出仍手动；复盘只是统计，不构成投资建议
+ *   - 自动买卖用同一套成交口径；复盘只是统计，不构成投资建议
  */
 import { ref, computed, watch, onUnmounted } from "vue";
 import { usePaperAccount } from "../composables/usePaperAccount.js";
@@ -125,7 +125,7 @@ onUnmounted(() => {
         <div class="modal-header">
           <div class="modal-header-left">
             <div class="modal-title">模拟盘</div>
-            <span class="mode-pill">多组 · 自动买入</span>
+            <span class="mode-pill">多组 · 自动交易</span>
             <span class="session-pill">{{ sessionLabel }}</span>
           </div>
           <div class="modal-header-actions">
@@ -183,8 +183,8 @@ onUnmounted(() => {
         </div>
 
         <div class="paper-disclaimer">
-          自动买入只做买入，卖出仍为手动；break 时段只评分不下单。成交按当时最新价 ± 滑点（盘后固定价按收盘价），
-          含全额费用，A 股 T+1；涨跌停不成交。复盘与打分只做统计，不构成投资建议。
+          自动交易含策略买入与止盈/止损/持有到期卖出（规则可逐组关闭）；break 时段只评分不下单。
+          成交按当时最新价 ± 滑点（盘后固定价按收盘价），含全额费用，A 股 T+1；涨跌停不成交。复盘与打分只做统计，不构成投资建议。
         </div>
       </div>
     </div>

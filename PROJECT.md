@@ -30,7 +30,7 @@ stock-analysis/
 └── public/
 ```
 
-**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段/盘后固定价 15:05-15:30）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `paperFees`/`paperRules`/`paperEngine`/`paperScore`/`paperPatterns`/`paperReview`（模拟盘：费用/交易规则/引擎/打分/战法/复盘）· `paperGroups`（多分组模型/策略归一化）· `paperAutoBuy`（自动买入打分与计划器）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪与题材）· `hotSelect`（选股分）· `eventSignals`（短线事件）· `compareSeries`（美元/恒生对比）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
+**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段/盘后固定价 15:05-15:30）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `paperFees`/`paperRules`/`paperEngine`/`paperScore`/`paperPatterns`/`paperReview`（模拟盘：费用/交易规则/引擎/打分/战法/复盘）· `paperGroups`（多分组模型/策略归一化）· `paperAutoBuy`（自动买卖的打分与计划器）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪与题材）· `hotSelect`（选股分）· `eventSignals`（短线事件）· `compareSeries`（美元/恒生对比）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
 
 ## 2. 数据流
 
@@ -60,7 +60,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `usePositionAlerts` | 持仓止损/止盈提醒（单例，§7.12）：每日每类型一次、仅交易时段 | 无（复用 `notify.js`） |
 | `useIwencaiRobot` + `iwencaiClient` | 问财窗口 + 共享凭证（Cookie v 生成/换发、403 换 v、LRU 50 缓存；key = 归一化问题 + perpage，窗口与 AI 工具共用） | `get_iwencai_robot` |
 | `useSignalBacktest` | 信号回测：本地日 K 跑 19 条日线规则 × 6 持有期（口径 §7.19），纯函数 `analyzeBars` 可单测；含每规则当前状态与各持有期统计 | `get_kline_history` / `get_db_stats` |
-| `usePaperAccount` | 多分组模拟盘（单例，§7.12）：每组独立子账户存 localStorage `stock-analysis-paper-v3`、不落库不进 AI；手动下单 + 每组可选盘中定时自动买入（问财选股候选 + 组策略打分 Top-K）；净值补点/复盘/账本导入导出 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` / `get_market_sentiment` |
+| `usePaperAccount` | 多分组模拟盘（单例，§7.12）：每组独立子账户存 localStorage `stock-analysis-paper-v3`、不落库不进 AI；手动下单 + 每组可选盘中定时自动交易（问财选股候选 + 组策略打分 Top-K 买入、止盈/止损/持有到期卖出）；净值补点/复盘/账本导入导出 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` / `get_market_sentiment` |
 
 **纯计算**：`useTechIndicators`（MACD/KDJ/RSI/WR + 交叉标注「N 根前」）、`useChipDistribution`（筹码估算；日K+有换手率时衰减，见 §7.22）、`useSupportResistance`（支撑/阻力）、`useT0Signals`+`useTrapSignals`+`useVolumeSignals`（T+0 / 陷阱 / 量价信号；**趋势与 MACD 背离只吃日K**，经 `klineCache` 取日K，取不到则跳过）、`utils/ichimoku.js`（一目均衡表，§7.39）、`utils/screenerFilters.js`（选股第二层质量筛选：可交易性/追高/云厚/均线/MACD/量能/相对强度，§7.39）、`aiContext`（提示词构建，§3.4）
 
@@ -95,7 +95,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 - **美元/恒生对比**: `CompareModal.vue` + `useUsdHsiCompare.js` + `utils/compareSeries.js` — 恒指走腾讯 `hkHSI`（`fetch_index_kline` 绕开 `normalize_code` 剥 `hk` 前缀的坑）、美元指数走 FRED `DTWEXBGS`（走势与 DXY 高度一致）；共同交易日对齐后**重基 100** 双线 + 60 日收益率滚动相关；区间 1/2/3/5/10 年，长区间分段取齐合并去重；口径在弹窗披露
 - **本地历史库**: `db.rs`（rusqlite，WAL，`app_data_dir/stock-analysis.db`）——落库全走旁路（§7.18）；表结构见 §4.4
 - **信号回测面板**: `BacktestModal.vue` + `useSignalBacktest.js` — 19 条日线规则分三组（超短线 9 / 趋势 8 / 量价 2）× 6 持有期，非重叠统计胜率 / Wilson 下界 / 超额 / 浮盈浮亏 / 盈亏比 / 回撤；样本 <10 标「样本不足」；另有「当前状态」区（只含这 19 条，口径 §7.19）
-- **模拟盘（多分组自动买入）**: `PaperTradingModal.vue` + `usePaperAccount.js` + `utils/paper*.js` — 每策略组一个独立子账户（现金/持仓/流水/净值/自选池），用户手动买卖，或每组开启「盘中定时自动买入」。买入按组策略对自选池打分 Top-K，复用手动口径（最新价 ± 滑点、盘后收盘价、T+1、费用）；**无自动卖出/止损、无委托队列**；校验、费用、T+1 口径见 §7.35。自选页另打两套参考分（参考分 / 选股分，§7.38），均为参考不参与成交；含复盘、账本导入导出、情绪卡、按金额下单等
+- **模拟盘（多分组自动交易）**: `PaperTradingModal.vue` + `usePaperAccount.js` + `utils/paper*.js` — 每策略组一个独立子账户（现金/持仓/流水/净值/自选池），用户手动买卖，或每组开启「盘中定时自动交易」。自动买入按组策略对自选池打分 Top-K，自动卖出按止盈/止损/持有到期规则整仓卖出，均复用手动口径（最新价 ± 滑点、盘后收盘价、T+1、费用）；**无委托队列**；校验、费用、T+1 口径见 §7.35。自选页另打两套参考分（参考分 / 选股分，§7.38），均为参考不参与成交；含复盘、账本导入导出、情绪卡、按金额下单等
 - **分时量价信号/陷阱**: `useTrapSignals`（诱多/诱空定性 + 强度）+ `useVolumeSignals`（预警⚠ / 突破破位 / 顶底背离）并入 T+0 链路；量能基准滞后滚动中位数、同类型去重；数据门槛 10 根（明细见文件注释）
 - **K线周期口径**: `utils/klinePeriod.js` 是周期标签/均线口径/非日K提示唯一真源（§7.21）
 - **一目选股**: `IchimokuScreenerModal.vue` + `useIchimokuScreener.js` + `utils/ichimoku.js::threeRolesSeries` — 入口在顶部指数栏「一目」按钮（`MarketHeader.vue`）；扫本地库全部 A 股/港股日K（≥78 根），按三役好転（3/3）、好転间近（2/3）、刚转（起点在最近 5 根内）分档；结果默认只显示好転，可切刚转/2·3/全部（单次渲染上限 400 行）；逐只给数据截止日。**ST 按名称剔除**（`utils/stockName.js`；未取到名称的候选计入 `stUnknown` 并提示）；结果默认叠加第二层质量筛选（可交易性/不追高/云厚/均线/MACD/量能/相对强度，可关闭，见 §7.39）；勾选后可批量加入自选或模拟盘自选（模拟盘只收 6 位 A 股，自选支持港股）。形态描述不是买卖信号（§7.39）
@@ -278,11 +278,12 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
 32. **Rust 侧不阻塞 async 运行时**: 触 DB（同步 rusqlite + 全局 `Mutex`）与本地文件 IO 的命令必须经 `commands.rs` 的 `blocking()`（`spawn_blocking`）再 `.await`；禁在 async 体里直接锁 DB/`std::fs`（`MutexGuard` 不能跨 `await`），禁 `thread::sleep`/同步重活
 33. **流式终态必须可判定**: `call_llm_stream` 用 `DoneGuard` 保证每轮**恰好一次** `llm-done`（正常 `{}`，中断 `{status:"partial",partial:true,reason,warning}`）；前端 `llmClient` 须把 `status==="partial"`（或旧版 `warning`）转 `interrupted`，上层标「已中断，内容可能不完整」并允许重试，禁止把半截回答当成功
 34. **外部 URL 抓取必须钉 IP**: `web_fetch` 先解析并校验全部地址（任一私网即拒），再用 `resolve_to_addrs` 把已校验 IP 钉进 client，重定向手动逐跳（≤5 跳、禁跨主机、每跳复检+重新钉 IP）；主机名用 `url::Url` 解析（兼容 `[::1]`），`is_private_ip` 覆盖 IPv4-mapped IPv6
-35. **模拟盘是多分组自动买入：成交与记账口径必须诚实**（实现见 `paper*.js` 注释）:
+35. **模拟盘是多分组自动交易：成交与记账口径必须诚实**（实现见 `paper*.js` 注释）:
     - **多分组、每组独立子账户**：`paperGroups.js` 生成 v3 store（`groups[]`，每组 config/cash/positions/trades/nav/pool/strategy/auto）。组间资金与持仓互不影响，切换组即切换账户视图
     - **分组 CRUD 交互**：新建后立即切到新组（建完即看）；新建/重命名一律 trim 并拦截同名（大小写不敏感）；至少保留 1 组，删除活动组回退 `groups[0]`；组行右侧常显「重命名 / 删除」图标，操作走居中对话框（列表内不出现输入框；删除对话框列明不可恢复），`Esc`/点空白取消；禁用原生 `prompt`/`confirm`
-    - **自动买入只做买入**：每组可选「盘中定时扫描」→ **问财选股自动生成候选**（`queryIwencai` → `pickPaperPoolCandidates` → `mergeGroupPoolAutoPicks`，按组算 `screener.refreshMs` 节流，只替换池内 `source:"iwencai"` 条目、不动人工条目）→ 按组策略（`scoreBars`/`scoreHotCandidate`）打分，Top-K 买入。**无自动卖出/止损、无委托队列、无每日跑批**；卖出仍手动
-    - **自动买入与手动买卖同一口径**：`previewOrder` 校验（资金/股数/涨跌停/T+1）→ `applyOrder` 立即成交；费用、滑点、盘后收盘价与手动单一致；`meta.source` 区分 `auto` / `manual`
+    - **自动交易 = 定时买入 + 规则卖出**：每组可选「盘中定时扫描」→ 先 `planAutoSells` 按止盈/止损/持有到期整仓卖出，再 **问财选股自动生成候选**（`queryIwencai` → `pickPaperPoolCandidates` → `mergeGroupPoolAutoPicks`，按组算 `screener.refreshMs` 节流，只替换池内 `source:"iwencai"` 条目、不动人工条目）→ 按组策略（`scoreBars`/`scoreHotCandidate`）打分，Top-K 买入。**无委托队列、无每日跑批**；卖出规则可逐组关闭（`strategy.exit`）
+    - **卖出规则**：`strategy.exit = {enabled, takeProfitPct, stopLossPct, maxHoldDays}`，0 表示该条不启用；优先级止损 > 止盈 > 持有到期，按可卖股数（T+1）整仓卖；触发当日已自动卖出的代码同日不再买回（`excludeCodes`）；成交价、费用与手动卖出完全同口径
+    - **自动买卖与手动同一口径**：`previewOrder` 校验（资金/股数/涨跌停/T+1）→ `applyOrder` 立即成交；费用、滑点、盘后收盘价与手动单一致；`meta.source` 区分 `auto` / `manual`，卖出另记 `exitReason`
     - **连续竞价成交价 = 下单那刻最新价 ± 单边滑点**（`paperRules.fillPrice`，夹在当日高低与涨跌停间）；禁用打开面板时的旧价或日K收盘价成交
     - **盘后固定价 = 当日收盘价**（`roundPrice(quote.price)`，滑点不生效、不夹高低）；时间 **15:05-15:30**；适用沪深全部 A 股（非北交所、港股无）；`trades[].session="afterHours"` 须落库并在成交页标注；费用与 T+1 同连续竞价
     - **盘后判定只走 `marketTime`**：`getAfterHoursStatus(code, at)` 是唯一判据；`getMarketStatus` 加 `afterHours` 附加字段但 **`state` 保持 `post`**（不动 `isTradingHours`）；`placeOrder` 须用真实 code + 当下时刻重判；引擎只认白名单 `session`，非法值回退连续竞价
@@ -303,7 +304,7 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
     - **整体覆盖池只写 `POOL_KEY`**: `replacePool(items)` 一次赋新数组（禁先 clear 再 add 两次写盘）；**不调 `persist()`**（独立窗口 account 是快照，整份回写会回滚主窗口成交/净值）；两段确认，点第一次 `reloadPool()` 重读旧只数
     - **日期口径**: 一律 `marketTime.getToday()`，禁 `toISOString()`（§7.13）；`trades`/`nav` 只增不改，重置须两次确认
     - **账户版本迁移**: v3 清空重来——`normalizeStore` 只认 `version===3`，旧 v2 `stock-analysis-paper-account`/`-paper-pool` 首次初始化时删除；内层账户模型 `ACCOUNT_VERSION` 仍为 2；禁静默迁移旧账户；`migrateAccount` 读 v1 保留资金/持仓/成交/净值/自选、丢 `pending/runs/lastRunDate` 并置 `migratedFrom`；禁静默新建账户
-    - **打分与战法只做参考不参与成交**: `paperScore`/`paperPatterns`/`hotSelect` 仅在下单票据与自选展示（`loadPoolScores` 逐只串行、按天缓存，禁并发/跨日）；禁用其拦截或触发下单；改分须同步 `scripts/paper-*.test.mjs`/`hot-select.test.mjs`
+    - **打分与战法只用于排序，不构成收益预测**: `paperScore`/`paperPatterns`/`hotSelect` 的输出只用于下单票据、自选展示与自动买入的候选排序（组策略显式开启时）；手动下单不因打分被拦截；禁描述成上涨概率；改分须同步 `scripts/paper-*.test.mjs`/`hot-select.test.mjs`
     - **情绪与题材只做温和调节，缺失即中性**: `scoreBars(bars, code, context)`，`context={regimeFactor,sectorBoost}`，总分 = `clamp((base−风险+共振+题材)×情绪系数, 0, 100)`，**顺序先加题材再乘情绪**；`regimeFactor` 0.90–1.10（保留 2 位小数，用 `round1` 会压成三档失效）、`sectorBoost` 0–8；缺省 1/0，**无 Key 时必须与旧口径逐位一致**；拉取失败清空情绪数据
     - **情绪数据缺失必须说缺失**: 跌停家数拿不到 Rust 返 `None`、前端按中性并标「缺 limit_down」，禁当 0 家算满分；封板率同理；涨停原因占位词（其它/其他/无/未知/--）不计入题材榜，全占位时 `themes` 空并显示「题材归因暂未就绪」
     - **通用概念不算题材**: `marketSentiment.GENERIC_SECTOR_KEYWORDS`（融资融券/沪深股通/同花顺漂亮100/MSCI/机构重仓等）几乎每票都有，题材加成只取非通用板块中当日最强一条、不做负加成；情绪缓存按交易日 + 5 分钟（跨日必重算）；板块映射批量拉取后单票只做 `merge` 补充、不整体替换
