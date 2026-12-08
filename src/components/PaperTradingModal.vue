@@ -71,10 +71,10 @@ function onSelect(id) {
   tab.value = "overview";
 }
 
-function onCreate(name) {
+function onCreate(name, initialCash) {
   const n = String(name ?? "").trim();
   if (!n) return;
-  createGroup({ name: n });
+  createGroup({ name: n, initialCash });
 }
 
 function onRemove(id) {
@@ -129,7 +129,11 @@ onUnmounted(() => {
             <span class="session-pill">{{ sessionLabel }}</span>
           </div>
           <div class="modal-header-actions">
-            <button class="modal-close" @click="emit('close')">关闭</button>
+            <button class="modal-close" title="关闭" aria-label="关闭" @click="emit('close')">
+              <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                <path d="M4 4L14 14M14 4L4 14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </button>
           </div>
         </div>
 

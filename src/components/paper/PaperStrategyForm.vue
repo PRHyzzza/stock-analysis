@@ -26,6 +26,9 @@ function patchScore(key, value) {
 function patchHot(key, value) {
   emit("update", { hotConfig: { ...props.strategy.hotConfig, [key]: value } });
 }
+function patchScreener(key, value) {
+  emit("update", { screener: { ...props.strategy.screener, [key]: value } });
+}
 </script>
 
 <template>
@@ -36,6 +39,18 @@ function patchHot(key, value) {
         <option value="score">6 因子参考分</option>
         <option value="hotSelect">热榜选股分</option>
       </select>
+    </div>
+    <div class="form-row">
+      <label>问财自动候选</label>
+      <input type="checkbox" :checked="strategy.screener.enabled" @change="patchScreener('enabled', $event.target.checked)" />
+    </div>
+    <div class="form-row">
+      <label>候选刷新（分钟）</label>
+      <input type="number" min="5" max="1440" :value="Math.round((strategy.screener.refreshMs || 1800000) / 60000)" @change="patchScreener('refreshMs', Number($event.target.value) * 60000)" />
+    </div>
+    <div class="form-row wide">
+      <label>问财语句</label>
+      <input type="text" :value="strategy.screener.question" @change="patchScreener('question', $event.target.value)" />
     </div>
 
     <template v-if="strategy.type === 'score'">
@@ -121,6 +136,7 @@ function patchHot(key, value) {
   color: var(--text-secondary);
 }
 .form-row input[type="number"],
+.form-row input[type="text"],
 .form-row select {
   width: 110px;
   padding: 4px 6px;
@@ -129,5 +145,12 @@ function patchHot(key, value) {
   background: var(--card-bg);
   color: var(--text-primary);
   font-size: 12px;
+}
+.form-row.wide {
+  grid-column: 1 / -1;
+}
+.form-row.wide input[type="text"] {
+  flex: 1;
+  width: auto;
 }
 </style>

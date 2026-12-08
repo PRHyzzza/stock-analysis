@@ -17,6 +17,7 @@ import {
   createGroup,
   createStore,
   findGroupById,
+  mergeGroupPoolAutoPicks,
   normalizeAuto,
   normalizeStore,
   normalizeStrategy,
@@ -205,4 +206,44 @@ test("默认策略 — 导出对象完整且可归一化", () => {
   assert.equal(g.strategy.type, "score");
   assert.equal(g.strategy.risk.allowAddToExisting, true);
   assert.equal(g.auto.enabled, false);
+});
+
+test("问财 — 默认开启、按打分口径取默认语句、参数夹紧", () => {
+  const score = normalizeStrategy({ type: "score" });
+  assert.equal(score.screener.enabled, true, "默认不靠人工加池");
+  assert.match(score.screener.question, /^非ST/, "score 口径问财语句");
+  assert.equal(score.screener.perpage, 100);
+  assert.equal(score.screener.refreshMs, 30 * 60 * 1000);
+
+  const hot = normalizeStrategy({ type: "hotSelect" });
+  assert.match(hot.screener.question, /量比/, "hotSelect 口径问财语句");
+
+  const custom = normalizeStrategy({
+    screener: { enabled: false, question: "自定义语句", perpage: 999, refreshMs: 1 },
+  });
+  assert.equal(custom.screener.enabled, false);
+  assert.equal(custom.screener.question, "自定义语句");
+  assert.equal(custom.screener.perpage, 100, "perpage 上限 100");
+  assert.equal(custom.screener.refreshMs, 5 * 60 * 1000, "刷新间隔下限 5 分钟");
+});
+
+test("问财 — 自动候选只替换 iwencai 条目，人工条目保留", () => {
+  let store = createStore({ createdAt: "2026-12-08" });
+  store = addGroupPoolItems(store, "g1", [{ code: "600519", name: "人工" }]).store;
+  const r = mergeGroupPoolAutoPicks(store, "g1", [
+    { code: "000001", name: "自动1" },
+    { code: "600000", name: "自动2" },
+    { code: "bad" },
+  ]);
+  store = r.store;
+  assert.equal(r.picks, 2, "非法代码剔除");
+  assert.equal(r.dropped, 1);
+  const pool = findGroupById(store, "g1").pool;
+  assert.deepEqual(pool.map((p) => p.code), ["600519", "000001", "600000"]);
+  assert.equal(pool[0].source, "manual", "人工条目保留");
+  assert.equal(pool[1].source, "iwencai");
+
+  // 下一轮只给 1 只：旧的两只 iwencai 被替换，人工条目仍在
+  store = mergeGroupPoolAutoPicks(store, "g1", [{ code: "300750", name: "自动3" }]).store;
+  assert.deepEqual(findGroupById(store, "g1").pool.map((p) => p.code), ["600519", "300750"]);
 });

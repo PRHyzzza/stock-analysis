@@ -2,9 +2,9 @@
 /**
  * PaperGroupSidebar.vue — 模拟盘分组的侧栏
  *
- * 只展示组状态与触发 CRUD；重命名/删除走行内菜单与两步确认（5 秒退回），不用原生弹窗。
+ * 组行只做切换；重命名/新建/删除走居中对话框，列表内不出现输入框。
  */
-import { ref, onUnmounted } from "vue";
+import { ref, nextTick } from "vue";
 
 const props = defineProps({
   groups: { type: Array, default: () => [] },
@@ -12,14 +12,12 @@ const props = defineProps({
 });
 const emit = defineEmits(["select", "create", "remove", "rename"]);
 
-// 行内菜单（同一时间只开一个）
-const menuOpenId = ref("");
-// 重命名状态
-const editingId = ref("");
-const editName = ref("");
-// 删除两步确认
-const confirmingId = ref("");
-let confirmTimer = null;
+const dialog = ref(null); // { mode: "create"|"rename"|"delete", id?, name? }
+const dialogName = ref("");
+const dialogCash = ref(100000);
+const dialogError = ref("");
+const dialogInput = ref(null);
+const dialogBox = ref(null);
 
 function cashText(g) {
   const n = Number(g?.cash);
@@ -41,96 +39,88 @@ function lastScan(g) {
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
-function toggleMenu(g) {
-  editingId.value = "";
-  if (menuOpenId.value === g.id) {
-    menuOpenId.value = "";
+function nameTaken(name, exceptId = "") {
+  const n = name.trim().toLowerCase();
+  return props.groups.some((g) => g.id !== exceptId && String(g.name).trim().toLowerCase() === n);
+}
+
+function focusDialog() {
+  nextTick(() => {
+    if (dialog.value?.mode === "delete") dialogBox.value?.focus();
+    else dialogInput.value?.focus();
+  });
+}
+
+function openCreate() {
+  dialog.value = { mode: "create" };
+  dialogName.value = "";
+  dialogCash.value = 100000;
+  dialogError.value = "";
+  focusDialog();
+}
+
+function openRename(g) {
+  dialog.value = { mode: "rename", id: g.id };
+  dialogName.value = g.name;
+  dialogError.value = "";
+  focusDialog();
+}
+
+function openDelete(g) {
+  if (props.groups.length <= 1) return;
+  dialog.value = { mode: "delete", id: g.id, name: g.name };
+  dialogError.value = "";
+  focusDialog();
+}
+
+function closeDialog() {
+  dialog.value = null;
+  dialogError.value = "";
+}
+
+function confirmDialog() {
+  const d = dialog.value;
+  if (!d) return;
+
+  if (d.mode === "delete") {
+    closeDialog();
+    emit("remove", d.id);
     return;
   }
-  menuOpenId.value = g.id;
-  confirmingId.value = "";
-}
 
-function startRename(g) {
-  menuOpenId.value = "";
-  confirmingId.value = "";
-  editingId.value = g.id;
-  editName.value = g.name;
-}
-
-function commitRename() {
-  if (!editingId.value) return;
-  const name = editName.value.trim();
-  const id = editingId.value;
-  editingId.value = "";
-  if (name) emit("rename", id, name);
-}
-
-function cancelRename() {
-  editingId.value = "";
-}
-
-function requestDelete(g) {
-  if (confirmingId.value === g.id) {
-    clearConfirmTimer();
-    confirmingId.value = "";
-    menuOpenId.value = "";
-    emit("remove", g.id);
+  const name = dialogName.value.trim();
+  if (!name) {
+    dialogError.value = "请输入分组名称";
+    dialogInput.value?.focus();
     return;
   }
-  confirmingId.value = g.id;
-  clearConfirmTimer();
-  confirmTimer = setTimeout(() => {
-    confirmingId.value = "";
-  }, 5000);
+  if (nameTaken(name, d.mode === "rename" ? d.id : "")) {
+    dialogError.value = "已有同名分组";
+    dialogInput.value?.focus();
+    return;
+  }
+
+  if (d.mode === "create") {
+    const cash = Number(dialogCash.value);
+    closeDialog();
+    emit("create", name, Number.isFinite(cash) && cash >= 10000 ? cash : undefined);
+    return;
+  }
+
+  const current = props.groups.find((g) => g.id === d.id);
+  closeDialog();
+  if (!current || current.name === name) return;
+  emit("rename", d.id, name);
 }
 
-function clearConfirmTimer() {
-  if (confirmTimer) clearTimeout(confirmTimer);
-  confirmTimer = null;
-}
-
-// 新建分组（行内输入）
-const creating = ref(false);
-const newName = ref("");
-
-function startCreate() {
-  menuOpenId.value = "";
-  creating.value = true;
-  newName.value = "";
-}
-
-function commitCreate() {
-  const name = newName.value.trim();
-  creating.value = false;
-  newName.value = "";
-  if (name) emit("create", name);
-}
-
-function cancelCreate() {
-  creating.value = false;
-}
-
-onUnmounted(clearConfirmTimer);
+const titles = { create: "新建分组", rename: "重命名分组", delete: "删除分组" };
 </script>
 
 <template>
   <aside class="paper-sidebar">
     <div class="sidebar-head">
       <span class="head-title">策略组</span>
-      <button class="icon-btn" title="新建分组" @click="startCreate">＋</button>
-    </div>
-
-    <div v-if="creating" class="create-row">
-      <input
-        v-model="newName"
-        class="inline-input"
-        placeholder="分组名称"
-        autofocus
-        @keydown.enter="commitCreate"
-        @keydown.esc="cancelCreate"
-        @blur="commitCreate"
-      />
+      <button class="icon-btn" title="新建分组" aria-label="新建分组" @click="openCreate">＋</button>
     </div>
 
     <div class="group-list">
@@ -138,31 +128,22 @@ onUnmounted(clearConfirmTimer);
         v-for="g in groups"
         :key="g.id"
         class="group-row"
-        :class="{ active: g.id === activeGroupId, editing: g.id === editingId }"
-        @click="g.id === editingId ? null : emit('select', g.id)"
+        :class="{ active: g.id === activeGroupId }"
+        @click="emit('select', g.id)"
       >
         <div class="group-top">
           <span class="group-dot" :class="{ on: autoOn(g) }" :title="autoOn(g) ? '自动买入已开启' : '自动买入未开启'"></span>
-
-          <template v-if="g.id === editingId">
-            <input
-              v-model="editName"
-              class="inline-input"
-              @click.stop
-              @keydown.enter="commitRename"
-              @keydown.esc="cancelRename"
-              @blur="commitRename"
-            />
-          </template>
-          <template v-else>
-            <span class="group-name">{{ g.name }}</span>
+          <span class="group-name" title="双击重命名" @dblclick.stop="openRename(g)">{{ g.name }}</span>
+          <div class="row-actions">
+            <button class="row-act" title="重命名" aria-label="重命名" @click.stop="openRename(g)">✎</button>
             <button
-              class="kebab"
-              :class="{ open: menuOpenId === g.id }"
-              title="更多操作"
-              @click.stop="toggleMenu(g)"
-            >⋯</button>
-          </template>
+              class="row-act danger"
+              :disabled="groups.length <= 1"
+              :title="groups.length <= 1 ? '至少保留一个分组' : '删除分组'"
+              aria-label="删除分组"
+              @click.stop="openDelete(g)"
+            >×</button>
+          </div>
         </div>
 
         <div class="group-meta">
@@ -170,21 +151,45 @@ onUnmounted(clearConfirmTimer);
           <span>{{ positionCount(g) }} 仓</span>
         </div>
         <div v-if="lastScan(g)" class="group-scan">扫描 {{ lastScan(g) }}</div>
-
-        <!-- 行内菜单 -->
-        <div v-if="menuOpenId === g.id && g.id !== editingId" class="menu-pop" @click.stop>
-          <button class="menu-item" @click="startRename(g)">重命名</button>
-          <button
-            class="menu-item danger"
-            :class="{ confirming: confirmingId === g.id }"
-            @click="requestDelete(g)"
-          >
-            {{ confirmingId === g.id ? "确认删除？" : "删除分组" }}
-          </button>
-        </div>
       </div>
     </div>
   </aside>
+
+  <Teleport to="body">
+    <div v-if="dialog" class="group-dialog-overlay" @click.self="closeDialog" @keydown.esc="closeDialog">
+      <div ref="dialogBox" class="group-dialog" role="dialog" aria-modal="true" tabindex="-1">
+        <div class="dialog-title">{{ titles[dialog.mode] }}</div>
+
+        <template v-if="dialog.mode !== 'delete'">
+          <input
+            ref="dialogInput"
+            v-model="dialogName"
+            class="dialog-input"
+            :class="{ invalid: dialogError }"
+            placeholder="分组名称"
+            @keydown.enter="confirmDialog"
+          />
+          <label v-if="dialog.mode === 'create'" class="dialog-field">
+            <span>初始资金</span>
+            <input v-model="dialogCash" type="number" min="10000" step="10000" />
+          </label>
+          <div v-if="dialogError" class="dialog-error">{{ dialogError }}</div>
+        </template>
+        <div v-else class="dialog-text">
+          「{{ dialog.name }}」的现金、持仓、成交、净值与自选池会一并移除，不可恢复。
+        </div>
+
+        <div class="dialog-actions">
+          <button class="dialog-btn" @click="closeDialog">取消</button>
+          <button
+            class="dialog-btn"
+            :class="dialog.mode === 'delete' ? 'danger' : 'primary'"
+            @click="confirmDialog"
+          >{{ dialog.mode === 'delete' ? '删除' : '保存' }}</button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 </template>
 
 <style scoped>
@@ -214,22 +219,18 @@ onUnmounted(clearConfirmTimer);
   cursor: pointer;
   font-size: 15px;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 2px 6px;
   border-radius: var(--radius-sm);
 }
 .icon-btn:hover {
   color: var(--text-primary);
   background: var(--hover-bg);
 }
-.create-row {
-  padding: 0 10px 8px;
-}
 .group-list {
   overflow-y: auto;
   padding: 2px 8px 12px;
 }
 .group-row {
-  position: relative;
   padding: 9px 10px;
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -241,10 +242,6 @@ onUnmounted(clearConfirmTimer);
 }
 .group-row.active {
   background: var(--active-bg);
-}
-.group-row.editing {
-  cursor: default;
-  background: var(--hover-bg);
 }
 .group-top {
   display: flex;
@@ -263,33 +260,45 @@ onUnmounted(clearConfirmTimer);
 }
 .group-name {
   flex: 1;
+  min-width: 0;
   font-size: 13px;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.kebab {
+.row-actions {
+  display: flex;
+  gap: 1px;
+  flex-shrink: 0;
+  opacity: 0.55;
+  transition: opacity var(--transition-fast);
+}
+.group-row:hover .row-actions,
+.group-row.active .row-actions {
+  opacity: 1;
+}
+.row-act {
   border: none;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  font-size: 14px;
+  font-size: 13px;
   line-height: 1;
-  padding: 2px 4px;
+  padding: 3px 4px;
   border-radius: var(--radius-sm);
-  opacity: 0;
-  transition: opacity var(--transition-fast), color var(--transition-fast);
 }
-.group-row:hover .kebab,
-.kebab.open,
-.kebab:focus-visible {
-  opacity: 1;
-}
-.kebab:hover,
-.kebab.open {
+.row-act:hover {
   color: var(--text-primary);
-  background: var(--hover-bg);
+  background: var(--card-bg);
+}
+.row-act.danger:hover {
+  color: var(--danger-ink);
+  background: var(--danger-bg);
+}
+.row-act:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
 }
 .group-meta {
   display: flex;
@@ -305,49 +314,114 @@ onUnmounted(clearConfirmTimer);
   font-size: 10px;
   color: var(--text-muted);
 }
-.inline-input {
-  flex: 1;
-  min-width: 0;
-  padding: 3px 7px;
-  border: 1px solid var(--rust);
-  border-radius: var(--radius-sm);
+
+/* ===== 分组对话框 ===== */
+.group-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--overlay-bg);
+  backdrop-filter: var(--overlay-blur);
+}
+.group-dialog {
+  width: 340px;
+  max-width: 92vw;
+  padding: 18px;
   background: var(--card-bg);
-  color: var(--text-primary);
-  font-size: 12px;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
   outline: none;
+}
+.dialog-title {
+  margin-bottom: 14px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.dialog-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-size: 13px;
+  outline: none;
+}
+.dialog-input:focus {
+  border-color: var(--rust);
   box-shadow: var(--focus-glow);
 }
-.menu-pop {
-  position: absolute;
-  right: 8px;
-  top: 36px;
-  z-index: 6;
-  min-width: 120px;
-  padding: 4px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-card);
+.dialog-input.invalid {
+  border-color: var(--danger-edge);
 }
-.menu-item {
-  display: block;
-  width: 100%;
-  padding: 8px 10px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
+.dialog-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12px;
   color: var(--text-secondary);
-  text-align: left;
+}
+.dialog-field input {
+  width: 140px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.dialog-error {
+  margin-top: 8px;
+  font-size: 11px;
+  color: var(--danger-ink);
+}
+.dialog-text {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+}
+.dialog-btn {
+  padding: 6px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  color: var(--text-secondary);
   font-size: 12px;
   cursor: pointer;
 }
-.menu-item:hover {
+.dialog-btn:hover {
   background: var(--hover-bg);
   color: var(--text-primary);
 }
-.menu-item.danger:hover,
-.menu-item.danger.confirming {
+.dialog-btn.primary {
+  border-color: var(--rust);
+  background: var(--rust);
+  color: #fff;
+}
+.dialog-btn.primary:hover {
+  opacity: 0.9;
+  color: #fff;
+}
+.dialog-btn.danger {
+  border-color: var(--danger-edge);
   background: var(--danger-bg);
   color: var(--danger-ink);
+}
+.dialog-btn.danger:hover {
+  background: var(--danger-edge);
+  color: #fff;
 }
 </style>

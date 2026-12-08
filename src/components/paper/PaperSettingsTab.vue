@@ -7,7 +7,18 @@ import { usePaperAccount } from "../../composables/usePaperAccount.js";
 import PaperStrategyForm from "./PaperStrategyForm.vue";
 
 const pa = usePaperAccount();
-const { activeGroup, updateConfig, updateStrategy, updateAuto, exportLedger, importLedger, resetAccount } = pa;
+const { activeGroup, updateConfig, updateStrategy, updateAuto, exportLedger, importLedger, resetAccount, runAutoScan } = pa;
+const scanHint = ref("");
+async function scanNow() {
+  scanHint.value = "扫描中…";
+  const res = await runAutoScan({ force: true });
+  const row = res.groups?.find((x) => x.id === group.value.id);
+  scanHint.value = row
+    ? row.status === "error"
+      ? `失败：${row.error}`
+      : `${row.bought || 0} 笔成交 · 候选 ${row.candidates || 0} 只`
+    : res.skipped || "当前时段不可扫描";
+}
 
 const resetConfirming = ref(false);
 let resetTimer = null;
@@ -72,6 +83,13 @@ function doImport() {
         <input type="number" min="1" max="30" :value="Math.round((auto.intervalMs || 300000) / 60000)" @change="setIntervalMs($event.target.value)" />
       </div>
       <div class="note">盘中定时扫描；午休只评分不下单；卖出仍手动。</div>
+      <div class="note" v-if="auto.screenerCount || auto.screenerError">
+        问财候选 {{ auto.screenerCount || 0 }} 只<span v-if="auto.screenerError"> · {{ auto.screenerError }}</span>
+      </div>
+      <div class="form-row">
+        <button class="ghost-btn" @click="scanNow">立即扫描一次</button>
+        <span class="note">{{ scanHint }}</span>
+      </div>
     </div>
 
     <div class="panel">

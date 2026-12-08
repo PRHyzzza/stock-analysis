@@ -38,6 +38,8 @@ import { describeScore, scoreBars } from "../utils/paperScore.js";
 import { DEFAULT_HOT_SELECT_CONFIG, describeHotCandidate, scoreHotCandidate } from "../utils/hotSelect.js";
 import { sentimentOf, sectorBoostOf } from "../utils/marketSentiment.js";
 import { auctionFlagsOf, promotionStats } from "../utils/eventSignals.js";
+import { queryIwencai } from "./iwencaiClient.js";
+import { pickPaperPoolCandidates } from "./useIwencaiRobot.js";
 import {
   PAPER_STORE_VERSION,
   addGroup,
@@ -46,6 +48,7 @@ import {
   createGroup,
   createStore,
   findGroupById,
+  mergeGroupPoolAutoPicks,
   normalizeStore,
   normalizeStrategy,
   removeGroup,
@@ -305,19 +308,30 @@ export function usePaperAccount() {
 
   function createGroupEntry({ name, initialCash, strategy } = {}) {
     const next = addGroup(store.value, { name, config: { initialCash }, strategy });
-    setStore(next);
-    return findGroupById(next, next.groups[next.groups.length - 1].id);
+    // 新建后立即切到新组（交互闭环：建完即看）
+    const newId = next.groups[next.groups.length - 1].id;
+    const active = setActiveGroup(next, newId);
+    activeGroupId.value = active.activeGroupId;
+    setStore(active);
+    return findGroupById(active, newId);
   }
 
   function deleteGroup(id) {
-    const next = removeGroup(store.value, id);
-    if (next.activeGroupId !== store.value.activeGroupId) activeGroupId.value = next.activeGroupId;
+    const base = store.value;
+    if (base.groups.length <= 1) return base.groups.length;
+    const next = removeGroup(base, id);
+    if (next === base) return base.groups.length;
+    if (next.activeGroupId !== base.activeGroupId) activeGroupId.value = next.activeGroupId;
     setStore(next);
     return next.groups.length;
   }
 
   function renameGroupEntry(id, name) {
-    setStore(renameGroup(store.value, id, name));
+    const n = String(name ?? "").trim();
+    if (!n) return;
+    const current = findGroupById(store.value, id);
+    if (current && current.name === n) return;
+    setStore(renameGroup(store.value, id, n));
   }
 
   function updateConfig(id, patch) {
@@ -943,6 +957,33 @@ export function usePaperAccount() {
         ? opts.groupIds
         : store.value.groups.filter((g) => g.auto?.enabled && (opts.force || startedAt - (g.auto?.lastScanAt || 0) >= (g.auto?.intervalMs || 0))).map((g) => g.id);
       if (!targetIds.length) return { startedAt, groups: [] };
+
+      // 问财候选刷新：每组独立节流，自动候选替换池内旧「iwencai」条目（人工条目保留）
+      for (const id of targetIds) {
+        const g = findGroupById(store.value, id);
+        if (!g) continue;
+        const sc = g.strategy?.screener;
+        if (!sc?.enabled) continue;
+        const last = Number(g.auto?.lastScreenerAt || 0);
+        if (!opts.force && startedAt - last < (sc.refreshMs || 0)) continue;
+        try {
+          const data = await queryIwencai(sc.question, 1, sc.perpage || 100);
+          const picks = pickPaperPoolCandidates(data?.datas || []);
+          store.value = mergeGroupPoolAutoPicks(store.value, id, picks).store;
+          store.value = updateGroupAuto(store.value, id, {
+            lastScreenerAt: startedAt,
+            screenerCount: picks.length,
+            screenerError: picks.length ? "" : "问财返回空结果",
+          });
+          persist();
+        } catch (e) {
+          store.value = updateGroupAuto(store.value, id, {
+            lastScreenerAt: startedAt,
+            screenerError: String(e?.message || e),
+          });
+          persist();
+        }
+      }
 
       // 共享输入：一次性批量行情
       const allCodes = Array.from(new Set(targetIds.flatMap((id) => (findGroupById(store.value, id)?.pool || []).map((p) => p.code))));

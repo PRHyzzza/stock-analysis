@@ -60,7 +60,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `usePositionAlerts` | 持仓止损/止盈提醒（单例，§7.12）：每日每类型一次、仅交易时段 | 无（复用 `notify.js`） |
 | `useIwencaiRobot` + `iwencaiClient` | 问财窗口 + 共享凭证（Cookie v 生成/换发、403 换 v、LRU 50 缓存；key = 归一化问题 + perpage，窗口与 AI 工具共用） | `get_iwencai_robot` |
 | `useSignalBacktest` | 信号回测：本地日 K 跑 19 条日线规则 × 6 持有期（口径 §7.19），纯函数 `analyzeBars` 可单测；含每规则当前状态与各持有期统计 | `get_kline_history` / `get_db_stats` |
-| `usePaperAccount` | 多分组模拟盘（单例，§7.12）：每组独立子账户存 localStorage `stock-analysis-paper-v3`、不落库不进 AI；手动下单 + 每组可选盘中定时自动买入（组策略打分 Top-K）；净值补点/复盘/账本导入导出 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` / `get_market_sentiment` |
+| `usePaperAccount` | 多分组模拟盘（单例，§7.12）：每组独立子账户存 localStorage `stock-analysis-paper-v3`、不落库不进 AI；手动下单 + 每组可选盘中定时自动买入（问财选股候选 + 组策略打分 Top-K）；净值补点/复盘/账本导入导出 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` / `get_market_sentiment` |
 
 **纯计算**：`useTechIndicators`（MACD/KDJ/RSI/WR + 交叉标注「N 根前」）、`useChipDistribution`（筹码估算；日K+有换手率时衰减，见 §7.22）、`useSupportResistance`（支撑/阻力）、`useT0Signals`+`useTrapSignals`+`useVolumeSignals`（T+0 / 陷阱 / 量价信号；**趋势与 MACD 背离只吃日K**，经 `klineCache` 取日K，取不到则跳过）、`utils/ichimoku.js`（一目均衡表，§7.39）、`utils/screenerFilters.js`（选股第二层质量筛选：可交易性/追高/云厚/均线/MACD/量能/相对强度，§7.39）、`aiContext`（提示词构建，§3.4）
 
@@ -280,7 +280,8 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
 34. **外部 URL 抓取必须钉 IP**: `web_fetch` 先解析并校验全部地址（任一私网即拒），再用 `resolve_to_addrs` 把已校验 IP 钉进 client，重定向手动逐跳（≤5 跳、禁跨主机、每跳复检+重新钉 IP）；主机名用 `url::Url` 解析（兼容 `[::1]`），`is_private_ip` 覆盖 IPv4-mapped IPv6
 35. **模拟盘是多分组自动买入：成交与记账口径必须诚实**（实现见 `paper*.js` 注释）:
     - **多分组、每组独立子账户**：`paperGroups.js` 生成 v3 store（`groups[]`，每组 config/cash/positions/trades/nav/pool/strategy/auto）。组间资金与持仓互不影响，切换组即切换账户视图
-    - **自动买入只做买入**：每组可选「盘中定时扫描」→ 按组策略（复用 `paperScore`/`hotSelect`）对自选池打分，Top-K 买入。**无自动卖出/止损、无委托队列、无每日跑批**；卖出仍手动
+    - **分组 CRUD 交互**：新建后立即切到新组（建完即看）；新建/重命名一律 trim 并拦截同名（大小写不敏感）；至少保留 1 组，删除活动组回退 `groups[0]`；组行右侧常显「重命名 / 删除」图标，操作走居中对话框（列表内不出现输入框；删除对话框列明不可恢复），`Esc`/点空白取消；禁用原生 `prompt`/`confirm`
+    - **自动买入只做买入**：每组可选「盘中定时扫描」→ **问财选股自动生成候选**（`queryIwencai` → `pickPaperPoolCandidates` → `mergeGroupPoolAutoPicks`，按组算 `screener.refreshMs` 节流，只替换池内 `source:"iwencai"` 条目、不动人工条目）→ 按组策略（`scoreBars`/`scoreHotCandidate`）打分，Top-K 买入。**无自动卖出/止损、无委托队列、无每日跑批**；卖出仍手动
     - **自动买入与手动买卖同一口径**：`previewOrder` 校验（资金/股数/涨跌停/T+1）→ `applyOrder` 立即成交；费用、滑点、盘后收盘价与手动单一致；`meta.source` 区分 `auto` / `manual`
     - **连续竞价成交价 = 下单那刻最新价 ± 单边滑点**（`paperRules.fillPrice`，夹在当日高低与涨跌停间）；禁用打开面板时的旧价或日K收盘价成交
     - **盘后固定价 = 当日收盘价**（`roundPrice(quote.price)`，滑点不生效、不夹高低）；时间 **15:05-15:30**；适用沪深全部 A 股（非北交所、港股无）；`trades[].session="afterHours"` 须落库并在成交页标注；费用与 T+1 同连续竞价

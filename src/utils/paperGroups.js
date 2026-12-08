@@ -19,10 +19,26 @@ export const PAPER_STORE_VERSION = 3;
 /** 默认组名 */
 export const DEFAULT_GROUP_NAME = "策略组 1";
 
-/** 默认策略（每个组可覆盖） */
+/** 按打分口径的默认问财选股语句（「非ST + 流动性 + 该策略偏好」） */
+export const DEFAULT_SCREENER_QUESTION = Object.freeze({
+  score: "非ST，成交额大于1亿，均线多头排列，近20日涨幅为正",
+  hotSelect: "非ST，量比大于1，主力净流入为正，今日涨幅小于7%",
+});
+
+/** 默认策略（每组可覆盖） */
 export const DEFAULT_GROUP_STRATEGY = Object.freeze({
   /** "score" = 6 因子参考分；"hotSelect" = 热榜选股分 */
   type: "score",
+  /** 自动候选：问财选股（得分来源，不靠人工加池） */
+  screener: {
+    enabled: true,
+    /** 问财自然语言查询；空则按 type 取默认语句 */
+    question: "",
+    /** 每页行数（问财上限 100） */
+    perpage: 100,
+    /** 问财刷新间隔（毫秒）：30 分钟，避免高频触发问财限流 */
+    refreshMs: 30 * 60 * 1000,
+  },
   /** 6 因子参考分参数 */
   scoreConfig: DEFAULT_SCORE_CONFIG,
   /** 热榜选股分参数 */
@@ -63,6 +79,9 @@ export const DEFAULT_GROUP_AUTO = Object.freeze({
   lastScanAt: 0,
   lastScanDate: "",
   scanCount: 0,
+  lastScreenerAt: 0,
+  screenerCount: 0,
+  screenerError: "",
   lastError: "",
   lastResult: null,
   buysToday: { date: "", count: 0, codes: [] },
@@ -83,6 +102,18 @@ function clampNumber(v, lo, hi, fallback) {
   return Math.min(hi, Math.max(lo, n));
 }
 
+/** 问财选股参数归一化 */
+function normalizeScreener(raw, type) {
+  const src = isPlainObject(raw) ? raw : {};
+  const q = typeof src.question === "string" ? src.question.trim() : "";
+  return {
+    enabled: src.enabled !== false,
+    question: q || DEFAULT_SCREENER_QUESTION[type] || DEFAULT_SCREENER_QUESTION.score,
+    perpage: Math.round(clampNumber(src.perpage, 10, 100, 100)),
+    refreshMs: Math.round(clampNumber(src.refreshMs, 5 * 60 * 1000, 24 * 60 * 60 * 1000, 30 * 60 * 1000)),
+  };
+}
+
 /**
  * 策略归一化（用户输入一律过一遍）
  * @param {object} [raw]
@@ -99,6 +130,7 @@ export function normalizeStrategy(raw = {}) {
     type,
     scoreConfig: normalizeScoreConfig(src.scoreConfig),
     hotConfig: normalizeHotSelectConfig(src.hotConfig),
+    screener: normalizeScreener(src.screener, type),
     risk: {
       maxPositions: Math.round(clampNumber(risk.maxPositions, 1, 20, DEFAULT_GROUP_STRATEGY.risk.maxPositions)),
       maxBuysPerDay: Math.round(clampNumber(risk.maxBuysPerDay, 1, 100, DEFAULT_GROUP_STRATEGY.risk.maxBuysPerDay)),
@@ -132,6 +164,10 @@ export function normalizeAuto(raw = {}) {
     lastScanAt: Math.max(0, pickNum(src.lastScanAt, 0)),
     lastScanDate: typeof src.lastScanDate === "string" ? src.lastScanDate : "",
     scanCount: Math.max(0, Math.round(pickNum(src.scanCount, 0))),
+    /** 问财候选刷新：上次刷新时间 / 本次候选只数 / 错误 */
+    lastScreenerAt: Math.max(0, pickNum(src.lastScreenerAt, 0)),
+    screenerCount: Math.max(0, Math.round(pickNum(src.screenerCount, 0))),
+    screenerError: typeof src.screenerError === "string" ? src.screenerError : "",
     lastError: typeof src.lastError === "string" ? src.lastError : "",
     lastResult: isPlainObject(src.lastResult) ? src.lastResult : null,
     buysToday: {
@@ -408,6 +444,48 @@ export function removeGroupPoolItems(store, id, codes) {
     return { ...g, pool: kept };
   });
   return { store: next, removed };
+}
+
+/**
+ * 用最新的自动候选替换池内「自动来源」条目，保留人工加入的条目
+ *
+ * 自动扫描每次问财刷新只动 source === 自动来源 的那些行，
+ * 用户手动加的票不受影响；自动来源为空时只清掉旧自动行。
+ *
+ * @param {object} store
+ * @param {string} id
+ * @param {Array} items { code, name }
+ * @param {string} [source] 默认 "iwencai"
+ */
+export function mergeGroupPoolAutoPicks(store, id, items, source = "iwencai") {
+  const base = normalizeStore(store) || createStore({});
+  const group = findGroupById(base, id);
+  if (!group) return { store: base, total: 0, picks: 0, dropped: 0 };
+  const manual = (group.pool || []).filter((p) => p.source !== source);
+  const seen = new Set(manual.map((p) => p.code));
+  const picks = [];
+  let dropped = 0;
+  for (const item of Array.isArray(items) ? items : [items]) {
+    const code = String(item?.code ?? "").trim();
+    if (!/^\d{6}$/.test(code) || seen.has(code)) {
+      dropped += 1;
+      continue;
+    }
+    seen.add(code);
+    picks.push({
+      code,
+      name: String(item?.name ?? "").trim(),
+      addedAt: item?.addedAt || "",
+      source,
+    });
+  }
+  const next = [...manual, ...picks];
+  return {
+    store: updateGroup(base, id, (g) => ({ ...g, pool: next })),
+    total: next.length,
+    picks: picks.length,
+    dropped,
+  };
 }
 
 /** 整体覆盖组自选池（去重；空数组视为清空意图） */
