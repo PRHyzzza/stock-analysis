@@ -8,8 +8,9 @@ use crate::api::{
 use crate::db;
 use crate::types::{
     AlertEventInput, AuctionOpportunities, CompareSeries, DateClose, DbStats, HotListData,
-    IndustryData, IntradayData, KlineItem, LimitUpLadder, MarketIndex, MarketSentiment, MoneyFlow,
-    MoneyFlowHistoryItem, SearchResult, SectorStrength, StockQuote, UpdateInfo,
+    IndustryData, IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder, MarketIndex,
+    MarketSentiment, MoneyFlow, MoneyFlowHistoryItem, SearchResult, SectorStrength, StockQuote,
+    UpdateInfo,
 };
 use std::fs;
 use tauri::Manager;
@@ -628,6 +629,20 @@ pub async fn get_kline_history(
 ) -> Result<Vec<KlineItem>, String> {
     blocking("读取历史 K 线", move || {
         db::query_kline(&code, &period, limit.unwrap_or(500))
+    })
+    .await
+}
+
+/// 列出本地库中某周期至少有 `min_bars` 根 K 线的代码（一目选股扫描候选池）
+#[tauri::command]
+pub async fn get_kline_codes(
+    period: Option<String>,
+    min_bars: Option<i64>,
+) -> Result<Vec<KlineCodeInfo>, String> {
+    let period = crate::api::tencent::normalize_period(period.as_deref().unwrap_or("day"))?;
+    let min_bars = min_bars.unwrap_or_else(|| 78).clamp(1, 2000);
+    blocking("读取 K 线代码", move || {
+        db::kline_codes(&period, min_bars)
     })
     .await
 }

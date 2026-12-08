@@ -103,7 +103,9 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
       <div class="watchlist-section">
         <div class="list-header">
           <span class="list-title">自选股</span>
-          <span class="list-count">{{ filteredWatchlist.length }} 只</span>
+          <div class="list-header-right">
+            <span class="list-count">{{ filteredWatchlist.length }} 只</span>
+          </div>
         </div>
         <div class="stock-list">
           <div
@@ -283,6 +285,12 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
   font-weight: 600;
   color: var(--text-primary);
   letter-spacing: -0.009em;
+}
+
+.list-header-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .list-count {

@@ -10,7 +10,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { ichimoku, cloudPositionLabel, ichimokuBias } from "../src/utils/ichimoku.js";
+import { ichimoku, cloudPositionLabel, ichimokuBias, threeRolesSeries } from "../src/utils/ichimoku.js";
 
 /** 构造严格递增序列：close[i]=i，high=close+1，low=close-1 */
 function makeBars(n) {
@@ -127,4 +127,66 @@ test("综合倾向：云未成形时不硬凑，返回「中性」+complete=fals
   assert.equal(bias.complete, false);
   assert.equal(bias.verdict, "中性");
   assert.equal(bias.score, 0);
+});
+
+test("三役逐根序列：多头排列从第 77 根起持续好転，起点早于可比较窗口", () => {
+  const res = ichimoku(makeBars(100));
+  const s = threeRolesSeries(res, 5);
+  assert.equal(s.validCount, 23); // 云成形需 77 根 → 第 77~99 根
+  assert.equal(s.series[76], null);
+  assert.equal(s.latest.count, 3);
+  assert.equal(s.latest.bullish, true);
+  assert.equal(s.series[77].bullish, true);
+  assert.equal(s.bullishSince, 77);
+  assert.equal(s.bullishBarsAgo, 22);
+  // 起点之前没有可比较的 K 线，不能断言「22 根前刚转」
+  assert.equal(s.sinceConfirmed, false);
+  assert.equal(s.isFresh, false);
+});
+
+test("三役逐根序列：空头排列三役逆転", () => {
+  const res = ichimoku(makeBearishBars(100));
+  const s = threeRolesSeries(res);
+  assert.equal(s.latest.count, 0);
+  assert.equal(s.latest.bullish, false);
+  assert.equal(s.latest.bearish, true);
+  assert.equal(s.bullishSince, null);
+});
+
+test("三役逐根序列：先横盘后上涨，能定位「刚转」的起点与 2/3 间近", () => {
+  const bars = [];
+  // 前 80 根完全横盘：三线合一、价格落在云中，三项全不满足
+  for (let i = 0; i < 80; i++) {
+    bars.push({ high: 101, low: 99, close: 100 });
+  }
+  // 之后线性上涨
+  for (let i = 80; i < 120; i++) {
+    const c = 101 + (i - 80);
+    bars.push({ high: c + 1, low: c - 1, close: c });
+  }
+  const res = ichimoku(bars);
+  const s = threeRolesSeries(res, 5);
+
+  assert.equal(s.latest.count, 3);
+  assert.equal(s.latest.bullish, true);
+  // 上涨初期只有「价格在云上 + 迟行在上」= 2/3，转换线尚未越过基准线
+  assert.equal(s.series[80].count, 2);
+  assert.equal(s.series[80].above, true);
+  assert.equal(s.series[80].tenkanAbove, false);
+  // 横盘 K 掉出转换线窗口后（第 88 根）才转为完整好転
+  assert.equal(s.series[87].bullish, false);
+  assert.equal(s.series[88].bullish, true);
+  assert.equal(s.bullishSince, 88);
+  assert.equal(s.bullishBarsAgo, 119 - 88);
+  assert.equal(s.sinceConfirmed, true);
+  assert.equal(s.isFresh, false); // 已好転 31 根，超出 5 根窗口
+  assert.equal(threeRolesSeries(res, 31).isFresh, true);
+});
+
+test("三役逐根序列：空输入不抛异常", () => {
+  const s = threeRolesSeries(ichimoku([]));
+  assert.deepEqual(s.series, []);
+  assert.equal(s.latest, null);
+  assert.equal(s.isFresh, false);
+  assert.equal(threeRolesSeries(null).bullishSince, null);
 });

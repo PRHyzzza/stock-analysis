@@ -11,6 +11,7 @@ import StockDetail from "./components/StockDetail.vue";
 import MiniMode from "./components/MiniMode.vue";
 import IndustryModal from "./components/IndustryModal.vue";
 import TechAnalysisModal from "./components/TechAnalysisModal.vue";
+import IchimokuScreenerModal from "./components/IchimokuScreenerModal.vue";
 import AiAnalysisModal from "./components/AiAnalysisModal.vue";
 import GlobalAiModal from "./components/GlobalAiModal.vue";
 import ChipDistribution from "./components/ChipDistribution.vue";
@@ -71,7 +72,7 @@ const { setupShortcuts, teardownShortcuts } = useGlobalShortcuts({
 const {
   watchlist, searchQuery, selectedStock, filteredWatchlist,
   selectStock: rawSelectStock,
-  isInWatchlist, toggleWatchlist, addToWatchlist, removeFromWatchlist, updateWatchlistQuote,
+  isInWatchlist, toggleWatchlist, addToWatchlist, addManyToWatchlist, removeFromWatchlist, updateWatchlistQuote,
 } = useWatchlist();
 
 const { loadQuote, loadQuotesBatch } = useQuoteLoader();
@@ -90,6 +91,35 @@ const {
 const showTechModal = ref(false);
 function openTechModal() { showTechModal.value = true; }
 function closeTechModal() { showTechModal.value = false; }
+
+// ---- 一目选股弹窗 ----
+const showIchimokuScreener = ref(false);
+function openIchimokuScreener() { showIchimokuScreener.value = true; }
+function closeIchimokuScreener() { showIchimokuScreener.value = false; }
+function handleIchimokuSelect(pick) {
+  if (!pick?.code) return;
+  const item = watchlist.value.find((s) => s.code === pick.code);
+  selectStock(item || pick);
+}
+
+/** 一目选股批量加入自选：一次写盘，完成后刷新这批股票的行情 */
+function handleIchimokuAddWatchlist(picks) {
+  const list = Array.isArray(picks) ? picks : [picks];
+  const cleaned = [];
+  for (const p of list) {
+    const code = String(p?.code || "").replace(/\.(SH|SZ|BJ|HK)$/i, "").trim();
+    if (!code || isInWatchlist(code)) continue;
+    cleaned.push({
+      code,
+      market: inferMarket(code),
+      name: p.name || code,
+      price: Number(p.price) > 0 ? Number(p.price) : 0,
+      change: 0,
+      changePct: Number(p.changePct) || 0,
+    });
+  }
+  if (addManyToWatchlist(cleaned).length) refreshAllQuotes();
+}
 
 // ---- AI 分析弹窗 ----
 const showAiModal = ref(false);
@@ -386,6 +416,7 @@ function onKeydown(e) {
   if (e.key === "Escape") {
     closeIndustryModal();
     closeTechModal();
+    closeIchimokuScreener();
     closeAiModal();
     closeGlobalAiModal();
     closeChipModal();
@@ -695,6 +726,7 @@ onUnmounted(() => {
       @open-global-ai="openGlobalAiModal"
       @open-iwencai="openIwencaiWindow"
       @open-compare="openCompareModal"
+      @open-ichimoku-screener="openIchimokuScreener"
     />
 
     <!-- 主体区域: 左-列表 | 右-详情 -->
@@ -770,6 +802,15 @@ onUnmounted(() => {
       :kline-period="klinePeriod"
       :stock-name="selectedStock?.name ?? ''"
       @close="closeTechModal"
+    />
+
+    <!-- 一目选股弹窗 -->
+    <IchimokuScreenerModal
+      :show="showIchimokuScreener"
+      :watchlist="watchlist"
+      @close="closeIchimokuScreener"
+      @select-stock="handleIchimokuSelect"
+      @add-watchlist="handleIchimokuAddWatchlist"
     />
 
     <!-- AI 分析弹窗 -->

@@ -53,23 +53,53 @@ export function useWatchlist() {
     return watchlist.value.some((s) => s.code === code);
   }
 
-  function addToWatchlist(stock) {
-    if (!stock || isInWatchlist(stock.code)) return;
-    const today = new Date();
-    const y = today.getFullYear();
-    const m = String(today.getMonth() + 1).padStart(2, "0");
-    const d = String(today.getDate()).padStart(2, "0");
-    watchlist.value = [
-      ...watchlist.value,
-      {
-        ...stock,
-        addedAt: `${y}-${m}-${d}`,
-        // 记录加入自选时的当前价格（搜索/问财添加时可能为 0，稍后由首次行情回填）
-        addedPrice: stock.price > 0 ? stock.price : undefined,
-      },
-    ];
-    recordWatchlistChange("add", stock.code, stock.name);
+  /** 本地日期 YYYY-MM-DD（§7.13：禁用 toISOString，避免东八区凌晨差一天） */
+function todayLocal() {
+  const today = new Date();
+  const y = today.getFullYear();
+  const m = String(today.getMonth() + 1).padStart(2, "0");
+  const d = String(today.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function addToWatchlist(stock) {
+  if (!stock || isInWatchlist(stock.code)) return;
+  watchlist.value = [
+    ...watchlist.value,
+    {
+      ...stock,
+      addedAt: todayLocal(),
+      // 记录加入自选时的当前价格（搜索/问财添加时可能为 0，稍后由首次行情回填）
+      addedPrice: stock.price > 0 ? stock.price : undefined,
+    },
+  ];
+  recordWatchlistChange("add", stock.code, stock.name);
+}
+
+/**
+ * 批量加入自选：一次写盘、一次落事件，返回真正新增的条目。
+ * 选股结果动辄几十上百只，循环调 addToWatchlist 会反复复制数组并触发多次持久化。
+ */
+function addManyToWatchlist(stocks) {
+  const existing = new Set(watchlist.value.map((s) => s.code));
+  const addedAt = todayLocal();
+  const added = [];
+  for (const stock of Array.isArray(stocks) ? stocks : []) {
+    const code = String(stock?.code ?? "").trim();
+    if (!code || existing.has(code)) continue;
+    existing.add(code);
+    added.push({
+      ...stock,
+      code,
+      addedAt,
+      addedPrice: Number(stock.price) > 0 ? stock.price : undefined,
+    });
   }
+  if (!added.length) return [];
+  watchlist.value = [...watchlist.value, ...added];
+  for (const s of added) recordWatchlistChange("add", s.code, s.name);
+  return added;
+}
 
   function removeFromWatchlist(code) {
     const removed = watchlist.value.find((s) => s.code === code);
@@ -120,6 +150,7 @@ export function useWatchlist() {
     selectStock,
     isInWatchlist,
     addToWatchlist,
+    addManyToWatchlist,
     removeFromWatchlist,
     toggleWatchlist,
     updateWatchlistQuote,

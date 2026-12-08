@@ -133,6 +133,7 @@ pub fn run() {
             commands::record_alert_events,
             commands::record_watchlist_change,
             commands::get_kline_history,
+            commands::get_kline_codes,
             commands::get_db_stats,
         ])
         .run(tauri::generate_context!())

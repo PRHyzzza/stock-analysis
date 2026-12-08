@@ -16,7 +16,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use rusqlite::{params, Connection};
 
 use crate::types::{
-    AlertEventInput, DbStats, KlineItem, MoneyFlow, MoneyFlowHistoryItem, StockQuote,
+    AlertEventInput, DbStats, KlineCodeInfo, KlineItem, MoneyFlow, MoneyFlowHistoryItem, StockQuote,
 };
 
 const DB_FILENAME: &str = "stock-analysis.db";
@@ -444,6 +444,42 @@ pub fn query_kline(code: &str, period: &str, limit: u32) -> Result<Vec<KlineItem
     })
 }
 
+/// 列出某周期下至少有 `min_bars` 根 K 线的代码（一目选股扫描的候选池）。
+///
+/// 只读旁路：扫描不依赖远端，候选来自用户浏览过并已自然落库的日 K。
+/// 根数不足的代码由调用方按「跳过」披露，不在这里过滤成静默漏掉。
+pub fn kline_codes(period: &str, min_bars: i64) -> Result<Vec<KlineCodeInfo>, String> {
+    fallible("读取 K 线代码", |conn| {
+        kline_codes_on(conn, period, min_bars)
+    })
+}
+
+fn kline_codes_on(
+    conn: &Connection,
+    period: &str,
+    min_bars: i64,
+) -> rusqlite::Result<Vec<KlineCodeInfo>> {
+    let min_bars = min_bars.max(1);
+    let mut stmt = conn.prepare(
+        "SELECT k.code, COUNT(*) AS bars, MIN(k.date), MAX(k.date),
+                COALESCE((SELECT q.name FROM quote_snapshot q WHERE q.code = k.code
+                          ORDER BY q.ts DESC LIMIT 1), '') AS name
+         FROM kline k WHERE k.period = ?1
+         GROUP BY k.code HAVING COUNT(*) >= ?2
+         ORDER BY k.code",
+    )?;
+    let rows = stmt.query_map(params![period, min_bars], |row| {
+        Ok(KlineCodeInfo {
+            code: row.get(0)?,
+            bars: row.get(1)?,
+            first_date: row.get(2)?,
+            last_date: row.get(3)?,
+            name: row.get(4)?,
+        })
+    })?;
+    rows.collect()
+}
+
 fn scalar_i64(conn: &Connection, sql: &str) -> rusqlite::Result<i64> {
     conn.query_row(sql, [], |row| row.get(0))
 }
@@ -625,6 +661,52 @@ mod tests {
         assert_eq!(main_net, 200.0);
         assert_eq!(super_large, 21.0);
         assert_eq!(main_pct, 7.5, "main_pct 不应被历史接口冲成 0");
+    }
+
+    #[test]
+    fn kline_codes_groups_and_filters_min_bars() {
+        let conn = mem_conn();
+        let insert = |code: &str, period: &str, date: &str| {
+            conn.execute(
+                "INSERT INTO kline
+                 (code, period, date, open, high, low, close, volume, turnover, updated_at)
+                 VALUES (?1, ?2, ?3, 1, 1, 1, 1, 1, 0, 0)",
+                params![code, period, date],
+            )
+            .expect("插入 K 线失败");
+        };
+        for i in 1..=3 {
+            insert("600519", "day", &format!("2026-10-0{i}"));
+        }
+        // 其它周期不应混入日 K 候选
+        insert("600519", "week", "2026-10-01");
+        insert("000001", "day", "2026-10-01");
+        insert("00700", "day", "2026-10-01");
+        insert("00700", "day", "2026-10-02");
+        // 最近一次行情快照的名称应被带出；旧快照不得覆盖新名称
+        conn.execute(
+            "INSERT INTO quote_snapshot (ts, code, name) VALUES (10, '600519', '旧名')",
+            [],
+        )
+        .expect("插入旧快照失败");
+        conn.execute(
+            "INSERT INTO quote_snapshot (ts, code, name) VALUES (20, '600519', '贵州茅台')",
+            [],
+        )
+        .expect("插入新快照失败");
+
+        let got = kline_codes_on(&conn, "day", 2).expect("读取 K 线代码失败");
+        assert_eq!(got.len(), 2, "只有 00700(2 根) 与 600519(3 根) 达标");
+        assert_eq!(got[0].code, "00700", "按 code 升序");
+        assert_eq!(got[0].bars, 2);
+        assert_eq!(got[0].first_date, "2026-10-01");
+        assert_eq!(got[0].last_date, "2026-10-02");
+        assert_eq!(got[0].name, "");
+        assert_eq!(got[1].code, "600519");
+        assert_eq!(got[1].bars, 3, "周 K 不应计入日 K 根数");
+        assert_eq!(got[1].name, "贵州茅台", "应取最近一次快照的名称");
+
+        assert!(kline_codes_on(&conn, "day", 4).expect("读取失败").is_empty());
     }
 
     #[test]

@@ -191,6 +191,109 @@ export function ichimoku(bars, options = {}) {
   };
 }
 
+/**
+ * 三役逐根序列 + 当前好転时点（选股扫描用）
+ *
+ * 三役好転 = 转换线 > 基准线 且 迟行在 displacement 根前收盘上 且 价格在云上。
+ * `series[i]` 与 i 根 K 线一一对齐；云未成形 / 迟行缺参照的根为 null。
+ *
+ * 为什么单独给「时点」：只看当前三役会把「已经好転 30 根」与「昨天刚转」混为一谈，
+ * 选股更需要后者（好転した日）。`bullishSince` 是当前连续好転段的起点下标，
+ * `bullishBarsAgo` 是距今根数，`isFresh` 表示起点落在最近 `lookback` 根内。
+ * 若好転段从数据第一根有效 K 线就开始（之前无可比较的 K），`sinceConfirmed=false`，
+ * 调用方应表述为「至少 N 根前」而不是断言「N 根前刚转」。
+ *
+ * @param {ReturnType<typeof ichimoku>} res
+ * @param {number} [lookback=5] 「刚转」的回看根数
+ * @returns {{
+ *   series: Array<null|{position:'above'|'inside'|'below', above:boolean, below:boolean,
+ *     tenkanAbove:boolean, chikouAbove:boolean, count:number, bullish:boolean, bearish:boolean}>,
+ *   latest: object|null,
+ *   validCount: number,
+ *   bullishSince: number|null,
+ *   bullishBarsAgo: number|null,
+ *   sinceConfirmed: boolean,
+ *   isFresh: boolean
+ * }}
+ */
+export function threeRolesSeries(res, lookback = 5) {
+  const empty = {
+    series: [],
+    latest: null,
+    validCount: 0,
+    bullishSince: null,
+    bullishBarsAgo: null,
+    sinceConfirmed: false,
+    isFresh: false,
+  };
+  if (!res || !Array.isArray(res.lines?.tenkan)) return empty;
+
+  const tenkan = res.lines.tenkan;
+  const kijun = res.lines.kijun;
+  const senkouA = res.lines.senkouA;
+  const senkouB = res.lines.senkouB;
+  const close = Array.isArray(res.raw?.close) ? res.raw.close : [];
+  const displacement = Number(res.periods?.displacement) || 26;
+  const freshWithin = Number.isFinite(lookback) && lookback >= 0 ? Math.floor(lookback) : 5;
+  const n = close.length;
+
+  const series = new Array(n).fill(null);
+  let lastValid = -1;
+  for (let i = 0; i < n; i++) {
+    const a = senkouA?.[i];
+    const b = senkouB?.[i];
+    const t = tenkan[i];
+    const k = kijun[i];
+    const c = close[i];
+    if (a == null || b == null || t == null || k == null || c == null) continue;
+    // 迟行比较的是当前收盘 vs displacement 根前收盘；不到 displacement 根无从判定
+    const ref = i - displacement;
+    if (ref < 0 || close[ref] == null) continue;
+
+    const upper = Math.max(a, b);
+    const lower = Math.min(a, b);
+    const above = c > upper;
+    const below = c < lower;
+    const tenkanAbove = t > k;
+    const chikouAbove = c > close[ref];
+    const count = (above ? 1 : 0) + (tenkanAbove ? 1 : 0) + (chikouAbove ? 1 : 0);
+    series[i] = {
+      position: above ? "above" : below ? "below" : "inside",
+      above,
+      below,
+      tenkanAbove,
+      chikouAbove,
+      count,
+      bullish: count === 3,
+      bearish: below && !tenkanAbove && !chikouAbove,
+    };
+    lastValid = i;
+  }
+
+  if (lastValid < 0) return { ...empty, series };
+
+  const latest = series[lastValid];
+  let bullishSince = null;
+  let sinceConfirmed = false;
+  if (latest.bullish) {
+    let start = lastValid;
+    while (start - 1 >= 0 && series[start - 1]?.bullish) start -= 1;
+    bullishSince = start;
+    sinceConfirmed = start - 1 >= 0 && series[start - 1] !== null;
+  }
+  const bullishBarsAgo = bullishSince === null ? null : lastValid - bullishSince;
+
+  return {
+    series,
+    latest,
+    validCount: series.filter(Boolean).length,
+    bullishSince,
+    bullishBarsAgo,
+    sinceConfirmed,
+    isFresh: latest.bullish && bullishBarsAgo !== null && bullishBarsAgo <= freshWithin,
+  };
+}
+
 /** 云位置的中文标签 */
 export function cloudPositionLabel(position) {
   if (position === "above") return "云上";

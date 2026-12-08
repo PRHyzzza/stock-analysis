@@ -292,6 +292,20 @@ pub struct DbStats {
     pub alert_last_date: String,
 }
 
+/// 本地库中某个周期、某只代码的 K 线概况（一目选股扫描的候选池条目）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct KlineCodeInfo {
+    pub code: String,
+    /// 该代码在库内的 K 线根数
+    pub bars: i64,
+    pub first_date: String,
+    pub last_date: String,
+    /// 库内最近一次行情快照的名称（可能为空：从未刷到过该票）
+    #[serde(default)]
+    pub name: String,
+}
+
 
 // ── 短线事件（连板天梯 / 集合竞价异动）──────────────
 

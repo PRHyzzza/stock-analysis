@@ -5,7 +5,7 @@ import {
   calcMATrend, getCrossSignal,
 } from "../composables/useTechIndicators";
 import IndicatorCard from "./IndicatorCard.vue";
-import { periodNotice } from "../utils/klinePeriod.js";
+import { periodLabel, periodNotice } from "../utils/klinePeriod.js";
 import { trendClass } from "../utils/format.js";
 import { ichimoku, ichimokuBias } from "../utils/ichimoku.js";
 
@@ -141,9 +141,12 @@ const ichimokuStatus = computed(() => {
 const ichimokuAlignment = computed(() => {
   const d = ichimokuData.value;
   if (!d) return null;
-  if (d.threeRoles.bullish) return { text: "三役好転", cls: "signal-up" };
-  if (d.threeRoles.bearish) return { text: "三役逆転", cls: "signal-down" };
-  return { text: "多空混合", cls: "signal-none" };
+  const label = periodLabel(props.klinePeriod);
+  // 云未成形时不能把 false 当成「多空混合」，且必须带上当前周期口径
+  if (!d.ready) return { text: `云不足 · ${label}`, cls: "signal-none" };
+  if (d.threeRoles.bullish) return { text: `三役好転 · ${label}`, cls: "signal-up" };
+  if (d.threeRoles.bearish) return { text: `三役逆転 · ${label}`, cls: "signal-down" };
+  return { text: `多空混合 · ${label}`, cls: "signal-none" };
 });
 
 const ichimokuDetail = computed(() => {

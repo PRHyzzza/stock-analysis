@@ -13,7 +13,7 @@ stock-analysis/
 ├── src/                        Vue 前端
 │   ├── App.vue                 入口：窗口/定时器/跨窗口联动
 │   ├── components/             布局/列表/详情/弹窗/迷你窗/标题栏 + settings/(5) + ai/(4)（§3.3）
-│   ├── composables/            33 个（§3.1）
+│   ├── composables/            34 个（§3.1）
 │   ├── skills/                 11 skill / 17 工具（§3.2）
 │   ├── prompts/                system-prompt.md（AI 提示词模板，§3.4）
 │   └── utils/                  纯函数工具（明细见下方「utils 一览」）
@@ -23,14 +23,14 @@ stock-analysis/
 │   ├── .cargo/config.toml      USTC sparse 镜像（勿删）
 │   ├── capabilities/           default.json 窗口权限：main/mini/iwencai
 │   └── src/
-│       ├── commands.rs         31 个命令（§4.1）
+│       ├── commands.rs         32 个命令（§4.1）
 │       ├── db.rs               本地历史库（SQLite / rusqlite，§4.4）
 │       ├── types.rs / helpers.rs（代码转换 §4.3）
 │       └── api/                tencent / eastmoney / hotlist / calendar / llm / web / iwencai / fx
 └── public/
 ```
 
-**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `marketTime`（交易日历/时段/盘后固定价 15:05-15:30）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `paperFees`/`paperRules`/`paperEngine`/`paperScore`/`paperPatterns`/`paperReview`（模拟盘：费用/交易规则/引擎/打分/战法/复盘）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪与题材）· `hotSelect`（选股分）· `eventSignals`（短线事件）· `compareSeries`（美元/恒生对比）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
+**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段/盘后固定价 15:05-15:30）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `paperFees`/`paperRules`/`paperEngine`/`paperScore`/`paperPatterns`/`paperReview`（模拟盘：费用/交易规则/引擎/打分/战法/复盘）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪与题材）· `hotSelect`（选股分）· `eventSignals`（短线事件）· `compareSeries`（美元/恒生对比）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
 
 ## 2. 数据流
 
@@ -42,7 +42,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 3. 前端模块
 
-### 3.1 Composables（33 个）
+### 3.1 Composables（34 个）
 
 **数据加载**（`useKlineData`/`useIntradayData`/`useStockSearch`/`useIndustryData` 用请求序号防竞态；`useMoneyFlow` 用选中态比对）：
 
@@ -54,6 +54,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useMoneyFlow` | 资金流向 + 近 30 日历史（2min 节流） | `get_stock_money_flow(_history)` |
 | `useIndustryData` / `useMarketIndices` | 行业 / 指数 | `get_stock_industry` / `get_market_indices` |
 | `useUsdHsiCompare` | 美元指数 vs 恒指对比（打开拉一次不轮询、切区间带 `requestSeq`、失败保留旧图置 `stale`） | `get_usd_hsi_compare` |
+| `useIchimokuScreener` | 一目均衡表三役好転选股（单例）：默认扫**本地库全部日K ≥78 根**的代码，`get_kline_codes` 出候选、逐只 `get_kline_history` 取 140 根；可选自选池本地优先+远端补拉；给有信号候选（count≥1）批量补名称/现价，并按名称剔除 ST；再按 `utils/screenerFilters.js` 做第二层质量筛选（§7.39） | `get_kline_codes` / `get_kline_history` / `get_stock_kline` / `get_stock_quotes_batch` |
 | `useAiAnalysis` | AI 对话：Agent 循环 10 轮上限、流式切股代际守卫、@代码引用、注入预计算指标 | `call_llm(_stream)` |
 | `usePositions` / `useUserProfile` | 持仓+盈亏（港股汇率换算）/ 画像读写 | `get_fx_rate` / `read_save_user_profile` |
 | `usePositionAlerts` | 持仓止损/止盈提醒（单例，§7.12）：每日每类型一次、仅交易时段 | 无（复用 `notify.js`） |
@@ -61,7 +62,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useSignalBacktest` | 信号回测：本地日 K 跑 19 条日线规则 × 6 持有期（口径 §7.19），纯函数 `analyzeBars` 可单测；含每规则当前状态与各持有期统计 | `get_kline_history` / `get_db_stats` |
 | `usePaperAccount` | 手动模拟盘（单例，§7.12）：账户与自选存 localStorage、不落库不进 AI；下单取实时价 → 校验 → 即时成交；参考打分走 `loadScore`；净值补点/复盘/账本导入导出 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` |
 
-**纯计算**：`useTechIndicators`（MACD/KDJ/RSI/WR + 交叉标注「N 根前」）、`useChipDistribution`（筹码估算；日K+有换手率时衰减，见 §7.22）、`useSupportResistance`（支撑/阻力）、`useT0Signals`+`useTrapSignals`+`useVolumeSignals`（T+0 / 陷阱 / 量价信号；**趋势与 MACD 背离只吃日K**，经 `klineCache` 取日K，取不到则跳过）、`utils/ichimoku.js`（一目均衡表，§7.39）、`aiContext`（提示词构建，§3.4）
+**纯计算**：`useTechIndicators`（MACD/KDJ/RSI/WR + 交叉标注「N 根前」）、`useChipDistribution`（筹码估算；日K+有换手率时衰减，见 §7.22）、`useSupportResistance`（支撑/阻力）、`useT0Signals`+`useTrapSignals`+`useVolumeSignals`（T+0 / 陷阱 / 量价信号；**趋势与 MACD 背离只吃日K**，经 `klineCache` 取日K，取不到则跳过）、`utils/ichimoku.js`（一目均衡表，§7.39）、`utils/screenerFilters.js`（选股第二层质量筛选：可交易性/追高/云厚/均线/MACD/量能/相对强度，§7.39）、`aiContext`（提示词构建，§3.4）
 
 **状态与持久化**：`useWatchlist`（自选 CRUD，默认池只作首次种子、空数组视为已清空）、`useSettings`（全局设置单例）、`useTradingCalendar`（A 股交易日历单例）、`useWatchlistNotifications`/`useMaAlerts`/`usePriceAlerts`（三套通知，跨日重置防隔夜跳空；后两者单例，§7.12）、`aiMessageStore`（AI 消息持久化）、`llmClient`（SSE 流式，streamId 过滤 + 120s 超时）
 
@@ -97,6 +98,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 - **模拟盘（手动交易）**: `PaperTradingModal.vue` + `usePaperAccount.js` + `utils/paper*.js` — 输入代码或从持仓/自选点买卖 → 连续竞价按最新价 ± 滑点、盘后固定价按收盘价即时成交 → 记账。**无自动选股 / 委托队列 / 定时任务 / 自动止盈止损**；校验、费用、T+1 口径见 §7.35。自选页另打两套参考分（参考分 / 选股分，§7.38），均为参考不参与成交；含复盘、账本导入导出、情绪卡、按金额下单等
 - **分时量价信号/陷阱**: `useTrapSignals`（诱多/诱空定性 + 强度）+ `useVolumeSignals`（预警⚠ / 突破破位 / 顶底背离）并入 T+0 链路；量能基准滞后滚动中位数、同类型去重；数据门槛 10 根（明细见文件注释）
 - **K线周期口径**: `utils/klinePeriod.js` 是周期标签/均线口径/非日K提示唯一真源（§7.21）
+- **一目选股**: `IchimokuScreenerModal.vue` + `useIchimokuScreener.js` + `utils/ichimoku.js::threeRolesSeries` — 入口在顶部指数栏「一目」按钮（`MarketHeader.vue`）；扫本地库全部 A 股/港股日K（≥78 根），按三役好転（3/3）、好転间近（2/3）、刚转（起点在最近 5 根内）分档；结果默认只显示好転，可切刚转/2·3/全部（单次渲染上限 400 行）；逐只给数据截止日。**ST 按名称剔除**（`utils/stockName.js`；未取到名称的候选计入 `stUnknown` 并提示）；结果默认叠加第二层质量筛选（可交易性/不追高/云厚/均线/MACD/量能/相对强度，可关闭，见 §7.39）；勾选后可批量加入自选或模拟盘自选（模拟盘只收 6 位 A 股，自选支持港股）。形态描述不是买卖信号（§7.39）
 - **全局设置**: 5 标签页实时生效
 - **AI 双入口**: 个股 AI（注入行情/K线/资金/行业/筹码/持仓 + 预计算指标）；全局 AI（注入指数/持仓，@代码 引用）
 - **AI 选股**: 问财「AI 分析这批股票」→ 全局 AI 注入结果表；`render_stock_picks` 渲染选股卡片；短线清单带贴线硬性条件（MA5 之上且偏离 ≤3% 优先、>5% 剔除）；结果可「本页加入」或「覆盖模拟盘自选」（两段确认），候选由 `pickPaperPoolCandidates`（纯函数）提取——只留 6 位沪深北代码、港股不入池
@@ -122,7 +124,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 4. Rust 后端
 
-### 4.1 Tauri 命令（31 个）
+### 4.1 Tauri 命令（32 个）
 
 | 命令 | 数据源 | 说明 |
 |------|--------|------|
@@ -142,7 +144,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `get_iwencai_robot` | 问财 | 选股（Cookie v + 浏览器头；page 忽略，perpage ≤100） |
 | `get_app_version` / `check_for_update` | 本地 / GitHub | 版本 / 更新（直连失败回退系统代理） |
 | `record_alert_events` / `record_watchlist_change` | 本地库 | 前端上报提醒触发 / 自选变更（均不去重，§4.4） |
-| `get_kline_history` / `get_db_stats` | 本地库 | 回测读日 K（升序，≤2000 根）/ 库概况（行数、只数、日期跨度、大小、事件今日条数、`alertRowsDistinct`） |
+| `get_kline_history` / `get_kline_codes` / `get_db_stats` | 本地库 | 回测读日 K（升序，≤2000 根）/ 某周期 ≥N 根的代码清单（带最近快照名称，供一目选股）/ 库概况（行数、只数、日期跨度、大小、事件今日条数、`alertRowsDistinct`） |
 
 ### 4.2 数据源特征（quirk 唯一真源）
 
@@ -183,7 +185,7 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 | `money_flow` | (code, date)（当日快照 + 历史行同表） | 全量 |
 | `alert_event` / `watchlist_change` | 自增（不去重） | 180 天 |
 
-- 写入：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `stats()`。
+- 写入：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `kline_codes`（按周期分组、过滤最少根数，带最近快照名称）/ `stats()`。
 - **旁路为准**（§7.18）：自动落库 `void`（失败只 stderr）；`record_*_events` 前端 `history.js` 一律 `.catch` 吞掉；全库不引 chrono，日期由 SQL `date('now','+8 hours')` 生成。
 - 事务：`conn.unchecked_transaction()` + 语句块 `{}` 包住 `prepare`，须先于 `tx.commit()` 出作用域（否则借用冲突）。
 - 回测数据来自 `kline` 表（K 线刷新自然增厚）；远端只给 120 根，首次回测需点「同步更多历史」补齐。
@@ -331,5 +333,10 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
     - **参数按 K 线根数不按交易日**：转换 9 / 基准 26 / 先行B 52，均取最近 N 根最高+最低中值；周 K/分钟 K 下同样是 N 根；口径随 `klinePeriod` 标注
     - **位移方向不得写反**：先行带 A/B **前移 26 根**，迟行线 **后移 26 根**；纯函数 `lines.senkouA/B/chikou` 已折算到每根下标，消费方直接与当根 `time` 配对，禁再自行位移
     - **完整成云需 ≥ 52+26=78 根**：不足时 `ready=false`、云上下沿 null，UI 与 AI 须如实显示「K 线不足/云不足」，禁残缺值假装成云；AI 注入仅在 `ready=true` 时附带
-    - **云位置与三役是形态描述不是买卖信号**：`cloud.position` 为上/中/下；`threeRoles.bullish`（转换>基准 且 迟行>26 根前收盘 且 价在云上），`bearish` 全反向；禁把「三役好転」表述为买入建议
+    - **云位置与三役是形态描述不是买卖信号**：`cloud.position` 为上/中/下；`threeRoles.bullish`（转换>基准 且 迟行>26 根前收盘 且 价在云上），`bearish` 全反向；禁把「三役好転」表述为买入建议。技术分析弹窗的「三役」徽标必须带当前周期（日K/周K/分钟K，取自 `klinePeriod.js`）；`ready=false` 时显示「云不足」，不得把 false 当成「多空混合」
     - **综合倾向 `ichimokuBias` 直接给「看多/看空/中性」**：四项各 ±1/0（价相对云 / 转换 vs 基准 / 迟行 vs 26 根前收盘 / 云色），合计 −4~+4，≥+2 看多、≤−2 看空、其余中性；云未成形一律中性并置 `complete=false`；UI/AI 文案须注明「形态倾向、不是买卖建议」
+    - **选股扫描的候选池是本地库，不是实时全市场**：腾讯/同花顺无批量日 K 接口，逐只拉 5,000+ 只必然限流；`useIchimokuScreener` 用 `get_kline_codes(day, ≥78)` 从 `kline` 表取候选、逐只读 140 根（最新一根只需 78 根），再按 `threeRolesSeries` 逐根判三役。全量候选不拉行情，只为 3/3 与 2/3 候选（上限 800）批量补名称/现价；单次渲染上限 400 行。UI 必须给「已扫描 / 可判定 / 跳过 / 失败」与逐只数据截止日，跳过必须可见（不足 78 根不得静默消失）；`get_kline_codes` 的名称来自 `quote_snapshot`，取不到就显示代码
+    - **「刚转」必须区分已好転与刚发生**：`threeRolesSeries(res, 5)` 的 `bullishSince` 是当前连续好転段起点；`sinceConfirmed=false` 表示好転段从库内首根可比较 K 线就开始，UI 只能说「至少 N 根前」，不能断言「N 根前刚转」。2/3 列「好転间近」并写明缺项，1/3 与 0/3 默认不进推荐列表
+    - **ST 必须按名称剔除，不得按代码猜**：ST 只在名称上可辨（`utils/stockName.js::isSTName`，支持 `ST/*ST/S*ST/SST` 与 `XD/XR/DR` 前缀）。选股结果先给有信号候选（`count≥1`）批量补名称，再剔除确认的 ST；名称未取到的候选计入 `summary.stUnknown` 并在 UI 明示「ST 未校验」，禁静默把未知当非 ST。批量加入自选/模拟盘只对剔除后的结果生效；模拟盘池只收 6 位裸码 A 股（港股不入池），自选允许港股
+    - **第二层质量筛选是同一批日 K 上的纯函数，不是新数据源**：`utils/screenerFilters.js::evaluateScreenerFilters` 在扫描已读的 140 根上算：日 K ≥120 根、现价 ≥2 元、20 日均成交额 ≥1 亿元；距云上沿 ≤10%（在云下不因这条被否）；云厚 ≥1.5%；MA5>MA10>MA20 且 MA20 较 5 根前上行、现价站上 MA20，MACD DIF>DEA 且 >0；5 日均量 ≥20 日均量×1.1；20 日涨幅跑赢上证。上证日 K 取 `sh000001`，缺失时相对强度中性放行；港股成交量单位不统一，流动性条件对港股中性放行。两条中性项都不得静默否决。所有条件只描述形态质量与追高风险，不是买卖信号；是否改善胜率须用本地库回测（超额 + Wilson 下界 + 样本≥30）验证，UI 不得写「提高胜率」。开关默认开启，逐只为未通过原因（`quality.reasons`）可见；`summary.qualified / qualityFailed / qualityFails` 与漏斗计数由扫描层汇总
+    - **库内日 K 的补充是外部导入，不伪造**：Fuyao 日 K parquet（`a_share_daily_k_1d_none_*`）按 `thscode` 去后缀、`date_ms` 按 UTC+8 转 `YYYY-MM-DD`、`volume` 股→手（÷100）、`turnover` 置 0（与 Fuyao 路径统一），`ON CONFLICT(code, period, date)` upsert；导入前须备份 DB。日 K 不连续时三役仍按「根」计算，UI 已声明参数按根数
