@@ -431,6 +431,8 @@ let klineTimer;
 let intradayTimer;
 /** 模拟盘净值补点（只记账不下单）：5 分钟一次，盘外自动跳过 */
 let paperNavTimer;
+/** 模拟盘自动买入扫描：1 分钟一次，组内 intervalMs 节流 */
+let paperScanTimer;
 
 // ── 交易时段感知轮询 ──
 // 盘外（收盘/午休/周末/节假日）自动停请求，开盘自动恢复：
@@ -486,6 +488,7 @@ function rescheduleTimers() {
   clearInterval(klineTimer);
   clearInterval(intradayTimer);
   clearInterval(paperNavTimer);
+  clearInterval(paperScanTimer);
 
   if (settings.indicesRefreshMs > 0) {
     indicesTimer = setInterval(() => sessionTick(loadIndices), effectiveInterval(settings.indicesRefreshMs));
@@ -503,6 +506,8 @@ function rescheduleTimers() {
       if (selectedStock.value) loadIntradayData(selectedStock.value);
     }), effectiveInterval(settings.intradayRefreshMs));
   }
+  // 模拟盘自动买入扫描：1 分钟 tick，组内 intervalMs 自行节流；sessionTick 保证盘外不请求
+  paperScanTimer = setInterval(() => sessionTick(() => paperAccount.runAutoScan()), effectiveInterval(60 * 1000));
 }
 
 /** 可见性变化：不可见时放宽间隔、恢复可见时立即补刷一次（离开期间数据大概率已过期） */
@@ -695,6 +700,7 @@ onUnmounted(() => {
   clearInterval(klineTimer);
   clearInterval(intradayTimer);
   clearInterval(paperNavTimer);
+  clearInterval(paperScanTimer);
 });
 </script>
 
