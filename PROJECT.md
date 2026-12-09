@@ -282,6 +282,7 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
     - **多分组、每组独立子账户**：`paperGroups.js` 生成 v3 store（`groups[]`，每组 config/cash/positions/trades/nav/pool/strategy/auto）。组间资金与持仓互不影响，切换组即切换账户视图
     - **分组 CRUD 交互**：新建后立即切到新组（建完即看）；新建/重命名一律 trim 并拦截同名（大小写不敏感）；至少保留 1 组，删除活动组回退 `groups[0]`；组行右侧常显「重命名 / 删除」图标，操作走居中对话框（列表内不出现输入框；删除对话框列明不可恢复），`Esc`/点空白取消；禁用原生 `prompt`/`confirm`
     - **自动交易 = 定时买入 + 规则卖出**：每组可选「盘中定时扫描」→ 先 `planAutoSells` 按止盈/止损/持有到期整仓卖出，再 **问财选股自动生成候选**（`queryIwencai` → `pickPaperPoolCandidates` → `mergeGroupPoolAutoPicks`，按组算 `screener.refreshMs` 节流，只替换池内 `source:"iwencai"` 条目、不动人工条目）→ 按组策略（`scoreBars`/`scoreHotCandidate`）打分，Top-K 买入。**无委托队列、无每日跑批**；卖出规则可逐组关闭（`strategy.exit`）
+    - **收盘后不扫描**：自动扫描只在 `state==="open"` 执行、`break` 只评分；`pre/post/holiday` 一律跳过（含 15:05–15:30 盘后固定价窗口，该窗口只允许手动下单）。`App.vue` 的 1 分钟 tick 另经 `sessionTick` 守卫，盘外不发任何请求；手动「立即扫描」同样受市场闸门拦截，不改账户
     - **卖出规则**：`strategy.exit = {enabled, takeProfitPct, stopLossPct, maxHoldDays}`，0 表示该条不启用；优先级止损 > 止盈 > 持有到期，按可卖股数（T+1）整仓卖；触发当日已自动卖出的代码同日不再买回（`excludeCodes`）；成交价、费用与手动卖出完全同口径
     - **自动买卖与手动同一口径**：`previewOrder` 校验（资金/股数/涨跌停/T+1）→ `applyOrder` 立即成交；费用、滑点、盘后收盘价与手动单一致；`meta.source` 区分 `auto` / `manual`，卖出另记 `exitReason`
     - **连续竞价成交价 = 下单那刻最新价 ± 单边滑点**（`paperRules.fillPrice`，夹在当日高低与涨跌停间）；禁用打开面板时的旧价或日K收盘价成交
