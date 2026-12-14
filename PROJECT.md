@@ -60,7 +60,8 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `usePositionAlerts` | 持仓止损/止盈提醒（单例，§7.12）：每日每类型一次、仅交易时段 | 无（复用 `notify.js`） |
 | `useIwencaiRobot` + `iwencaiClient` | 问财窗口 + 共享凭证（Cookie v 生成/换发、403 换 v、LRU 50 缓存；key = 归一化问题 + perpage，窗口与 AI 工具共用） | `get_iwencai_robot` |
 | `useSignalBacktest` | 信号回测：本地日 K 跑 19 条日线规则 × 6 持有期（口径 §7.19），纯函数 `analyzeBars` 可单测；含每规则当前状态与各持有期统计 | `get_kline_history` / `get_db_stats` |
-| `usePaperAccount` | 多分组模拟盘（单例，§7.12）：每组独立子账户存 localStorage `stock-analysis-paper-v3`、不落库不进 AI；手动下单 + 每组可选盘中定时自动交易（问财选股候选 + 组策略打分 Top-K 买入、止盈/止损/持有到期卖出）；净值补点/复盘/账本导入导出 | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` / `get_market_sentiment` |
+| `usePaperAccount` | 多分组模拟盘（单例，§7.12）：每组独立子账户存 localStorage `stock-analysis-paper-v3`、不落库不进 AI；手动下单 + 每组可选盘中定时自动交易（问财选股候选 + 组策略打分 Top-K 买入、止盈/止损/持有到期卖出）；净值补点/复盘/账本导入导出；情绪打分取自 `useMarketSentiment` | `get_stock_quote` / `get_stock_quotes_batch` / `get_kline_history` |
+| `useMarketSentiment` | 当日市场情绪（单例）：`get_market_sentiment` 取涨停统计 + 涨停池 + 跌停池，口径交 `utils/marketSentiment.js::sentimentOf`；同一交易日 + 5 分钟缓存、无 Key 不请求；模拟盘打分与情绪面板共用同一快照 | `get_market_sentiment` |
 
 **纯计算**：`useTechIndicators`（MACD/KDJ/RSI/WR + 交叉标注「N 根前」）、`useChipDistribution`（筹码估算；日K+有换手率时衰减，见 §7.22）、`useSupportResistance`（支撑/阻力）、`useT0Signals`+`useTrapSignals`+`useVolumeSignals`（T+0 / 陷阱 / 量价信号；**趋势与 MACD 背离只吃日K**，经 `klineCache` 取日K，取不到则跳过）、`utils/ichimoku.js`（一目均衡表，§7.39）、`utils/screenerFilters.js`（选股第二层质量筛选：可交易性/追高/云厚/均线/MACD/量能/相对强度，§7.39）、`aiContext`（提示词构建，§3.4）
 
@@ -83,7 +84,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `StockPicks` | `render_stock_picks`（选股结果卡片，`PICKS_MARKER` 前缀 → `msg.picks`） |
 | `UserContext` | `read/save_user_profile` / `get_fx_rate` |
 
-> 未开放为 AI 工具的命令：`call_llm(_stream)`（AI 自身管道）、`get_trading_calendar`（前端时段判断）、`get_market_sentiment`/`get_sector_strength`（模拟盘打分）、`get_app_version`/`check_for_update`（应用级）。
+> 未开放为 AI 工具的命令：`call_llm(_stream)`（AI 自身管道）、`get_trading_calendar`（前端时段判断）、`get_market_sentiment`/`get_sector_strength`（情绪面板与模拟盘打分）、`get_app_version`/`check_for_update`（应用级）。
 
 ### 3.3 核心子系统（一行一系统）
 
@@ -96,6 +97,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 - **本地历史库**: `db.rs`（rusqlite，WAL，`app_data_dir/stock-analysis.db`）——落库全走旁路（§7.18）；表结构见 §4.4
 - **信号回测面板**: `BacktestModal.vue` + `useSignalBacktest.js` — 19 条日线规则分三组（超短线 9 / 趋势 8 / 量价 2）× 6 持有期，非重叠统计胜率 / Wilson 下界 / 超额 / 浮盈浮亏 / 盈亏比 / 回撤；样本 <10 标「样本不足」；另有「当前状态」区（只含这 19 条，口径 §7.19）
 - **模拟盘（多分组自动交易）**: `PaperTradingModal.vue` + `usePaperAccount.js` + `utils/paper*.js` — 每策略组一个独立子账户（现金/持仓/流水/净值/自选池），用户手动买卖，或每组开启「盘中定时自动交易」。自动买入按组策略对自选池打分 Top-K，自动卖出按止盈/止损/持有到期规则整仓卖出，均复用手动口径（最新价 ± 滑点、盘后收盘价、T+1、费用）；**无委托队列**；校验、费用、T+1 口径见 §7.35。自选页另打两套参考分（参考分 / 选股分，§7.38），均为参考不参与成交；含复盘、账本导入导出、情绪卡、按金额下单等
+- **市场情绪面板**: `MarketSentimentModal.vue` + `useMarketSentiment.js` + `utils/marketSentiment.js` — 入口在顶部指数栏「情绪」按钮（`MarketHeader.vue`）；展示 0-100 情绪分/标签/提示、五项分项（封板率/涨停/跌停/炸板/连板高度）、指标格（涨停/跌停/炸板/封板率/炸板率/最高连板）、连板梯队（晋级率）、涨停题材热度；缺失字段（封板率/跌停家数）显式标注按中性分计入，不用 0 冒充；手动刷新 + 5 分钟缓存不轮询；只作环境参考
 - **分时量价信号/陷阱**: `useTrapSignals`（诱多/诱空定性 + 强度）+ `useVolumeSignals`（预警⚠ / 突破破位 / 顶底背离）并入 T+0 链路；量能基准滞后滚动中位数、同类型去重；数据门槛 10 根（明细见文件注释）
 - **K线周期口径**: `utils/klinePeriod.js` 是周期标签/均线口径/非日K提示唯一真源（§7.21）
 - **一目选股**: `IchimokuScreenerModal.vue` + `useIchimokuScreener.js` + `utils/ichimoku.js::threeRolesSeries` — 入口在顶部指数栏「一目」按钮（`MarketHeader.vue`）；扫本地库全部 A 股/港股日K（≥78 根），按三役好転（3/3）、好転间近（2/3）、刚转（起点在最近 5 根内）分档；结果默认只显示好転，可切刚转/2·3/全部（单次渲染上限 400 行）；逐只给数据截止日。**ST 按名称剔除**（`utils/stockName.js`；未取到名称的候选计入 `stUnknown` 并提示）；结果默认叠加第二层质量筛选（可交易性/不追高/云厚/均线/MACD/量能/相对强度，可关闭，见 §7.39）；勾选后可批量加入自选或模拟盘自选（模拟盘只收 6 位 A 股，自选支持港股）。形态描述不是买卖信号（§7.39）

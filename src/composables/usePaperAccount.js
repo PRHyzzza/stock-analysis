@@ -36,7 +36,8 @@ import {
 import { overnightGaps, summarizeMatches } from "../utils/paperReview.js";
 import { describeScore, scoreBars } from "../utils/paperScore.js";
 import { DEFAULT_HOT_SELECT_CONFIG, describeHotCandidate, scoreHotCandidate } from "../utils/hotSelect.js";
-import { sentimentOf, sectorBoostOf } from "../utils/marketSentiment.js";
+import { sectorBoostOf } from "../utils/marketSentiment.js";
+import { useMarketSentiment } from "./useMarketSentiment.js";
 import { auctionFlagsOf, promotionStats } from "../utils/eventSignals.js";
 import { queryIwencai } from "./iwencaiClient.js";
 import { pickPaperPoolCandidates } from "./useIwencaiRobot.js";
@@ -185,12 +186,14 @@ export function usePaperAccount() {
   const poolScoreBusy = ref(false);
   const poolScoreProgress = ref({ done: 0, total: 0 });
 
-  const sentiment = ref(null);
-  const sentimentInfo = computed(() => sentimentOf(sentiment.value));
-  const sentimentError = ref("");
-  const sentimentLoading = ref(false);
-  let sentimentDate = "";
-  let sentimentFetchedAt = 0;
+  // 情绪由 useMarketSentiment 单例持有：模拟盘与情绪面板共用同一份快照
+  const {
+    sentiment,
+    sentimentInfo,
+    sentimentError,
+    sentimentLoading,
+    loadSentiment,
+  } = useMarketSentiment();
 
   const sectorStrength = ref({ quotes: [], by_stock: [] });
   const sectorError = ref("");
@@ -621,35 +624,7 @@ export function usePaperAccount() {
     }
   }
 
-  async function loadSentiment(force = false) {
-    const key = getFuyaoKey();
-    if (!key) {
-      sentiment.value = null;
-      sentimentDate = "";
-      sentimentError.value = "未配置同花顺 API Key，情绪与题材不参与打分";
-      return sentimentInfo.value;
-    }
-    const todayStr = getToday();
-    const fresh = !force && sentimentDate === todayStr && !!sentiment.value && Date.now() - sentimentFetchedAt < 5 * 60 * 1000;
-    if (fresh) return sentimentInfo.value;
-    if (sentimentLoading.value) return sentimentInfo.value;
-    sentimentLoading.value = true;
-    try {
-      const data = await invoke("get_market_sentiment", { date: todayStr, apiKey: key });
-      sentiment.value = data || null;
-      sentimentDate = data ? todayStr : "";
-      sentimentFetchedAt = Date.now();
-      sentimentError.value = data ? "" : "情绪接口返回空数据";
-    } catch (e) {
-      sentiment.value = null;
-      sentimentDate = "";
-      sentimentError.value = String(e?.message || e);
-    } finally {
-      sentimentLoading.value = false;
-    }
-    return sentimentInfo.value;
-  }
-
+  
   async function loadSectorStrength(codes, opts = {}) {
     const merge = !!opts.merge;
     const list = (Array.isArray(codes) ? codes : []).map((c) => String(c ?? "").trim()).filter((c) => /^\d{6}$/.test(c));

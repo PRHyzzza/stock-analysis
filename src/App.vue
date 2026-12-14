@@ -16,6 +16,7 @@ import GlobalAiModal from "./components/GlobalAiModal.vue";
 import ChipDistribution from "./components/ChipDistribution.vue";
 import BacktestModal from "./components/BacktestModal.vue";
 import CompareModal from "./components/CompareModal.vue";
+import MarketSentimentModal from "./components/MarketSentimentModal.vue";
 import PositionModal from "./components/PositionModal.vue";
 import PaperTradingModal from "./components/PaperTradingModal.vue";
 import ProfileModal from "./components/ProfileModal.vue";
@@ -175,6 +176,11 @@ function closeBacktestModal() { showBacktestModal.value = false; }
 const showCompareModal = ref(false);
 function openCompareModal() { showCompareModal.value = true; }
 function closeCompareModal() { showCompareModal.value = false; }
+
+// ---- 市场情绪弹窗 ----
+const showSentimentModal = ref(false);
+function openSentimentModal() { showSentimentModal.value = true; }
+function closeSentimentModal() { showSentimentModal.value = false; }
 
 // ---- 持仓弹窗 ----
 const showPositionsModal = ref(false);
@@ -404,6 +410,7 @@ function onKeydown(e) {
     closeChipModal();
     closePositionsModal();
     closeSettingsModal();
+    closeSentimentModal();
   }
 }
 
@@ -714,6 +721,7 @@ onUnmounted(() => {
       @open-iwencai="openIwencaiWindow"
       @open-compare="openCompareModal"
       @open-ichimoku-screener="openIchimokuScreener"
+      @open-sentiment="openSentimentModal"
     />
 
     <!-- 主体区域: 左-列表 | 右-详情 -->
@@ -835,6 +843,12 @@ onUnmounted(() => {
     <CompareModal
       :show="showCompareModal"
       @close="closeCompareModal"
+    />
+
+    <!-- 市场情绪弹窗 -->
+    <MarketSentimentModal
+      :show="showSentimentModal"
+      @close="closeSentimentModal"
     />
 
     <!-- 持仓弹窗 -->
