@@ -31,23 +31,6 @@ pub struct SearchResult {
     pub market: String, // "SH" / "SZ" / "HK"
 }
 
-/// 营收排名数据
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct RevenueRanking {
-    pub stock_code: String,
-    pub stock_name: String,
-    pub total_operate_income: f64,      // 营业收入（元）
-    pub total_operate_income_rank: i64, // 营收排名
-}
-
-/// 市场表现
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct MarketPerformance {
-    pub changerate: f64,         // 涨跌幅
-    pub hs300_changerate: f64,    // 沪深300涨跌幅
-    pub time_type: i64,          // 1:今日, 2:本周, 3:本月, 4:今年以来
-}
-
 /// 大盘指数数据
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -67,14 +50,6 @@ pub struct UpdateInfo {
     pub latest: String,    // 最新版本
     pub url: String,       // Release 页面 URL
     pub has_update: bool,  // 是否有新版本
-}
-
-/// 完整的行业分析数据
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct IndustryData {
-    pub industry_name: String,
-    pub market_performance: Vec<MarketPerformance>,     // 市场表现
-    pub revenue_ranking: Vec<RevenueRanking>,           // 营收排名
 }
 
 /// 分时数据条目

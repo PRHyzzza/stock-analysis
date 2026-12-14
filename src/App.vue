@@ -9,7 +9,6 @@ import MarketHeader from "./components/MarketHeader.vue";
 import StockList from "./components/StockList.vue";
 import StockDetail from "./components/StockDetail.vue";
 import MiniMode from "./components/MiniMode.vue";
-import IndustryModal from "./components/IndustryModal.vue";
 import TechAnalysisModal from "./components/TechAnalysisModal.vue";
 import IchimokuScreenerModal from "./components/IchimokuScreenerModal.vue";
 import AiAnalysisModal from "./components/AiAnalysisModal.vue";
@@ -25,7 +24,6 @@ import IwencaiWindow from "./components/IwencaiWindow.vue";
 import { useWatchlist } from "./composables/useWatchlist";
 import { usePositions } from "./composables/usePositions";
 import { useQuoteLoader } from "./composables/useQuoteLoader";
-import { useIndustryData } from "./composables/useIndustryData";
 import { useKlineData } from "./composables/useKlineData";
 import { useMarketIndices } from "./composables/useMarketIndices";
 import { useMoneyFlow } from "./composables/useMoneyFlow";
@@ -76,11 +74,6 @@ const {
 } = useWatchlist();
 
 const { loadQuote, loadQuotesBatch } = useQuoteLoader();
-
-const {
-  industryData, industryLoading, industryError, showIndustryModal,
-  loadIndustryData, openIndustryModal, closeIndustryModal,
-} = useIndustryData();
 
 const {
   klineData, klineLoading, klinePeriod, klineFetchedAt, klineStale,
@@ -135,7 +128,6 @@ function openAiModal() {
   if (selectedStock.value && !klineData.value && !klineLoading.value) {
     loadKlineData(selectedStock.value);
     loadMoneyFlow(selectedStock.value);
-    loadIndustryData(selectedStock.value);
   }
 }
 function closeAiModal() { showAiModal.value = false; }
@@ -308,7 +300,6 @@ const watchlistMarkers = computed(() => {
 
 function selectStock(stock) {
   rawSelectStock(stock);
-  loadIndustryData(stock);
   loadQuote(stock).then((quote) => {
     if (quote) updateWatchlistQuote(stock.code, quote);
   });
@@ -322,13 +313,6 @@ function selectStock(stock) {
 function changeKlinePeriod(period) {
   rawChangePeriod(period);
   loadKlineData(selectedStock.value);
-}
-
-function onIndustryModalOpen() {
-  openIndustryModal();
-  if (!industryData.value && !industryLoading.value && selectedStock.value) {
-    loadIndustryData(selectedStock.value);
-  }
 }
 
 /** 从自选移除时同步删除 AI 对话记录、均线提醒配置与通知价格快照 */
@@ -403,7 +387,6 @@ async function handleManualRefresh() {
     loadIndices(),
     refreshAllQuotes(),
     selectedStock.value ? loadKlineData(selectedStock.value) : Promise.resolve(),
-    selectedStock.value ? loadIndustryData(selectedStock.value) : Promise.resolve(),
     selectedStock.value ? loadIntradayData(selectedStock.value) : Promise.resolve(),
     selectedStock.value ? loadMoneyFlow(selectedStock.value) : Promise.resolve(),
     selectedStock.value ? loadMoneyFlowHistory(selectedStock.value, { force: true }) : Promise.resolve(),
@@ -414,7 +397,6 @@ async function handleManualRefresh() {
 // ESC 键关闭弹窗
 function onKeydown(e) {
   if (e.key === "Escape") {
-    closeIndustryModal();
     closeTechModal();
     closeIchimokuScreener();
     closeAiModal();
@@ -608,7 +590,6 @@ onMounted(() => {
   refreshAllQuotes();
   // 右侧选中股票加载数据
   if (selectedStock.value) {
-    loadIndustryData(selectedStock.value);
     loadKlineData(selectedStock.value);
     loadIntradayData(selectedStock.value);
     loadMoneyFlow(selectedStock.value);
@@ -777,7 +758,6 @@ onUnmounted(() => {
         :in-paper-pool="selectedInPaperPool"
         @toggle-watchlist="handleToggleWatchlist"
         @change-kline-period="changeKlinePeriod"
-        @open-industry-modal="onIndustryModalOpen"
         @open-tech-modal="openTechModal"
         @open-ai-modal="openAiModal"
         @open-chip-modal="openChipModal"
@@ -789,17 +769,6 @@ onUnmounted(() => {
         @retry-intraday="loadIntradayData(selectedStock)"
       />
     </div>
-
-    <!-- 行业分析弹窗 -->
-    <IndustryModal
-      :show="showIndustryModal"
-      :loading="industryLoading"
-      :error="industryError"
-      :data="industryData"
-      :selected-stock="selectedStock"
-      @close="closeIndustryModal"
-      @retry="industryData ? null : loadIndustryData(selectedStock)"
-    />
 
     <!-- 技术分析弹窗 -->
     <TechAnalysisModal
@@ -826,7 +795,6 @@ onUnmounted(() => {
       :kline-data="klineData"
       :kline-period="klinePeriod"
       :money-flow="moneyFlow"
-      :industry-data="industryData"
       :indices="indices"
       :positions="positions"
       @close="closeAiModal"

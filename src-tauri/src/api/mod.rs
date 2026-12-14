@@ -117,7 +117,7 @@ pub async fn read_json(
 
 // 重导出高频 API 函数，保持与 commands.rs 兼容
 pub use calendar::fetch_trading_days;
-pub use eastmoney::{fetch_industry_analysis, fetch_industry_name, fetch_money_flow as fetch_money_flow_eastmoney, fetch_money_flow_history, parse_industry_analysis};
+pub use eastmoney::{fetch_money_flow as fetch_money_flow_eastmoney, fetch_money_flow_history};
 pub use hotlist::fetch_hot_list;
 pub use llm::{call_llm, call_llm_stream};
 pub use tencent::{fetch_index_quote, fetch_index_daily_range, fetch_intraday_data, fetch_kline_data, fetch_money_flow, fetch_search_results, fetch_stock_quote, fetch_stock_quotes_batch};

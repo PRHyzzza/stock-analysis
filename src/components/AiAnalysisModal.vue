@@ -15,7 +15,6 @@ const props = defineProps({
   klineData: { type: Array, default: null },
   klinePeriod: { type: String, default: "day" },
   moneyFlow: { type: Object, default: null },
-  industryData: { type: Object, default: null },
   indices: { type: Array, default: null },
   positions: { type: Array, default: () => [] },
 });
@@ -89,7 +88,6 @@ async function handleSend() {
       // 周期口径随数据一起传：klineData 是共享且可切换周期的序列（见 utils/klinePeriod.js）
       klinePeriod: props.klinePeriod,
       moneyFlow: props.moneyFlow,
-      industryData: props.industryData,
       indices: props.indices,
       chipData,
       positions: props.positions,

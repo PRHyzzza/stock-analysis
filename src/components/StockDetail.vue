@@ -43,7 +43,6 @@ const props = defineProps({
 const emit = defineEmits([
   "toggle-watchlist",
   "change-kline-period",
-  "open-industry-modal",
   "open-tech-modal",
   "open-ai-modal",
   "open-chip-modal",
@@ -274,7 +273,6 @@ const sinceAddedPct = computed(() => {
         :selected-stock="selectedStock"
         :in-watchlist="selectedStock && isInWatchlist(selectedStock.code)"
         :in-paper-pool="inPaperPool"
-        @open-industry-modal="emit('open-industry-modal')"
         @open-tech-modal="emit('open-tech-modal')"
         @toggle-sr="handleToggleSR"
         @open-chip-modal="emit('open-chip-modal')"

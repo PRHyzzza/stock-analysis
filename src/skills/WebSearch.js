@@ -116,7 +116,7 @@ export default {
    ❌ 错误：「贵州茅台 最新消息」「贵州茅台2026年的财报数据怎么样」
    （「最新消息/怎么样」是泛词，会污染相关性排序导致返回无关新闻）
 2. **搜索**：调用 \`web_search\` 获取最新新闻/公告/政策；搜不到就把冷门术语换成通用词（如「智算中心」→「算力 政策」）重试，最多 2 次
-3. **叠加软件数据**：再调用本地工具获取实时数据（个股→\`get_stock_quote\`/\`get_stock_kline\`/\`get_stock_money_flow\`/\`get_stock_intraday\`，大盘→\`get_market_indices\`，行业→\`get_stock_industry\`）
+3. **叠加软件数据**：再调用本地工具获取实时数据（个股→\`get_stock_quote\`/\`get_stock_kline\`/\`get_stock_money_flow\`/\`get_stock_intraday\`，大盘→\`get_market_indices\`）
 4. **综合回答**：搜索信息 + 实时数据结合，标注来源媒体；两者矛盾以实时数据为准
 
 ### 关键词拆分技巧

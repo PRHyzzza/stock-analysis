@@ -116,10 +116,6 @@ export function serializeContext(contextData) {
     parts.push(`## 预加载主力资金数据\n${JSON.stringify(contextData.moneyFlow, null, 2)}`);
   }
 
-  if (contextData.industryData) {
-    parts.push(`## 预加载行业分析数据\n${JSON.stringify(contextData.industryData, null, 2)}`);
-  }
-
   if (contextData.indices && Array.isArray(contextData.indices) && contextData.indices.length > 0) {
     parts.push(`## 预加载大盘指数\n${JSON.stringify(contextData.indices, null, 2)}`);
   }

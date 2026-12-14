@@ -7,7 +7,6 @@
 import StockQuote from "./StockQuote.js";
 import KlineAnalysis from "./KlineAnalysis.js";
 import MoneyFlow from "./MoneyFlow.js";
-import Industry from "./Industry.js";
 import MarketIndices from "./MarketIndices.js";
 import WebSearch from "./WebSearch.js";
 import Intraday from "./Intraday.js";
@@ -22,7 +21,6 @@ const SKILLS = [
   StockQuote,
   KlineAnalysis,
   MoneyFlow,
-  Industry,
   MarketIndices,
   WebSearch,
   Intraday,

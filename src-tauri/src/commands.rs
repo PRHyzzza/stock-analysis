@@ -1,14 +1,13 @@
 use crate::api::{
     call_llm as call_llm_api, fetch_hot_list, fetch_index_daily_range, fetch_index_quote,
-    fetch_industry_analysis, fetch_industry_name, fetch_intraday_data, fetch_kline_data,
+    fetch_intraday_data, fetch_kline_data,
     fetch_money_flow, fetch_money_flow_eastmoney, fetch_money_flow_history, fetch_search_results,
     fetch_stock_quote, fetch_stock_quotes_batch, fetch_trading_days, fetch_usd_index_history, fuyao,
-    parse_industry_analysis,
 };
 use crate::db;
 use crate::types::{
     AlertEventInput, AuctionOpportunities, CompareSeries, DateClose, DbStats, HotListData,
-    IndustryData, IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder, MarketIndex,
+    IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder, MarketIndex,
     MarketSentiment, MoneyFlow, MoneyFlowHistoryItem, SearchResult, SectorStrength, StockQuote,
     UpdateInfo,
 };
@@ -34,42 +33,6 @@ fn fuyao_key(api_key: &Option<String>) -> Option<&str> {
 }
 
 /// 用户画像持久化路径（app data dir 下的 user-profile.md）
-
-/// 获取个股行业数据（行业名称 + 行业分析）
-/// 港股不支持东方财富 HSF10 行业分析，返回空数据
-#[tauri::command]
-pub async fn get_stock_industry(code: String) -> Result<IndustryData, String> {
-    // 港股暂不支持东方财富行业分析，返回空数据
-    if crate::helpers::is_hk_stock(&code) {
-        return Ok(IndustryData {
-            industry_name: "港股".to_string(),
-            market_performance: vec![],
-            revenue_ranking: vec![],
-        });
-    }
-
-    let em_code = crate::helpers::to_em_code(&code);
-
-    let (name_result, analysis_result) = tokio::join!(
-        fetch_industry_name(&code),
-        fetch_industry_analysis(&em_code),
-    );
-
-    // 行业名称单独失败不阻断整条命令：行业分析本身可用，名称降级为空串由前端兜底
-    let industry_name = match name_result {
-        Ok(name) => name,
-        Err(e) => {
-            eprintln!("获取行业名称失败（降级为空）: {}", e);
-            String::new()
-        }
-    };
-    let analysis = analysis_result?;
-    let mut data = parse_industry_analysis(&code, &analysis);
-    if !industry_name.is_empty() {
-        data.industry_name = industry_name;
-    }
-    Ok(data)
-}
 
 /// 获取个股 K 线数据（日/周/月/分钟）
 #[tauri::command]

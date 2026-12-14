@@ -1,7 +1,7 @@
 <script setup>
 /**
  * DetailActionBar.vue — 详情页操作按钮栏
- * 行业分析 / 技术分析 / 支撑阻力 / 筹码峰 / 均线提醒 / 价格提醒 / AI 分析 / 加自选
+ * 技术分析 / 支撑阻力 / 筹码峰 / 均线提醒 / 价格提醒 / AI 分析 / 加自选
  * 所有操作通过 emit 上抛，弹窗与数据逻辑留在父组件
  */
 defineProps({
@@ -17,7 +17,6 @@ defineProps({
 });
 
 const emit = defineEmits([
-  "open-industry-modal",
   "open-tech-modal",
   "toggle-sr",
   "open-chip-modal",
@@ -32,14 +31,6 @@ const emit = defineEmits([
 
 <template>
   <div class="action-bar">
-    <button v-if="!isHK" class="btn btn-industry" @click="emit('open-industry-modal')">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-        <rect x="2" y="8" width="3" height="6" rx="0.5"/>
-        <rect x="6.5" y="5.5" width="3" height="8.5" rx="0.5"/>
-        <rect x="11" y="3" width="3" height="11" rx="0.5"/>
-      </svg>
-      <span>行业分析</span>
-    </button>
     <button class="btn btn-tech" @click="emit('open-tech-modal')">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
         <path d="M2 14L14 2M2 14l4-1M2 14l1-4" stroke-linejoin="round"/>
@@ -137,20 +128,6 @@ const emit = defineEmits([
 
 .btn:active {
   transform: scale(0.98);
-}
-
-/* Steep: Primary CTA — Rust fill, full round */
-.btn-industry {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--rust);
-  color: var(--white);
-  box-shadow: var(--shadow-card);
-}
-.btn-industry:hover {
-  background: var(--rust-deep);
-  box-shadow: var(--shadow-elevated);
 }
 
 /* Steep: Secondary filled CTA — Ink fill */
