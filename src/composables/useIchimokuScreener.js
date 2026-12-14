@@ -7,8 +7,8 @@
  *   - `scanWatchlist(codes)`：自选池兜底。先读库，不足 78 根再逐只补拉远端日 K（并发 3）；
  *     远端失败但本地 ≥78 根时仍按本地计算，两侧都不足才计入「跳过」。
  *
- * 为什么不扫全市场：腾讯/同花顺都没有批量日 K 接口，逐只拉 5000 只需要上千次请求，
- * 必然被限流。本模块只做「候选池扫描」，池子大小由调用方控制。
+ * 为什么不逐只联网扫全市场：逐只拉 5,000+ 只需要上千次请求，必然被限流。
+ * 候选池来自本地库，可用同花顺全市场日 K dump 一次填满（`syncMarketDump`）。
  *
  * 口径（PROJECT.md §7.39）：
  *   - 三役好転 = 转换线 > 基准线 且 迟行 > 26 根前收盘 且 价格在云上（`threeRolesSeries`）。
@@ -19,6 +19,7 @@
  */
 import { ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { getFuyaoKey } from "../utils/fuyao.js";
 import { isACode, isHKCode } from "../utils/market.js";
 import { isSTName } from "../utils/stockName.js";
@@ -88,6 +89,10 @@ export function useIchimokuScreener() {
   const error = ref("");
   const scannedAt = ref(null);
   const mode = ref("db");
+  /** 全市场日 K dump 同步状态（首次约 180MB / 数分钟） */
+  const dumpSyncing = ref(false);
+  const dumpProgress = ref({ phase: "", done: 0, total: 0 });
+  const dumpSummary = ref(null);
   const summary = ref({
     total: 0,
     ready: 0,
@@ -491,6 +496,41 @@ export function useIchimokuScreener() {
     scanning.value = false;
   }
 
+  /**
+   * 同步同花顺全市场日 K dump（约 180MB），前复权后写入本地历史库。
+   * 同步期间旧扫描结果作废：库内容已变，留着会误导。
+   */
+  async function syncMarketDump() {
+    if (dumpSyncing.value || scanning.value) return;
+    const key = getFuyaoKey();
+    if (!key) {
+      error.value = "未配置同花顺 API Key，请先在「设置」里填写";
+      return;
+    }
+    dumpSyncing.value = true;
+    dumpSummary.value = null;
+    error.value = "";
+    dumpProgress.value = { phase: "download", done: 0, total: 0 };
+    let unlisten = null;
+    try {
+      unlisten = await listen("market-dump-progress", (event) => {
+        const p = event.payload || {};
+        dumpProgress.value = { phase: p.phase || "", done: p.done || 0, total: p.total || 0 };
+      });
+      const res = await invoke("sync_market_dump", { apiKey: key });
+      dumpSummary.value = res;
+      results.value = [];
+      skipped.value = [];
+      failed.value = [];
+      scannedAt.value = null;
+    } catch (e) {
+      error.value = `全市场日K同步失败：${errText(e)}`;
+    } finally {
+      dumpSyncing.value = false;
+      if (unlisten) unlisten();
+    }
+  }
+
   _instance = {
     results,
     skipped,
@@ -501,8 +541,12 @@ export function useIchimokuScreener() {
     scannedAt,
     mode,
     summary,
+    dumpSyncing,
+    dumpProgress,
+    dumpSummary,
     scanDb,
     scanWatchlist,
+    syncMarketDump,
     cancel,
   };
   return _instance;

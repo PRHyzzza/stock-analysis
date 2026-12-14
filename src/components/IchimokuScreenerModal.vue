@@ -35,8 +35,12 @@ const {
   summary,
   scannedAt,
   mode,
+  dumpSyncing,
+  dumpProgress,
+  dumpSummary,
   scanDb,
   scanWatchlist,
+  syncMarketDump,
   cancel,
 } = useIchimokuScreener();
 
@@ -120,6 +124,25 @@ const progressPct = computed(() => {
 const scanLabel = computed(() => {
   if (scanning.value) return `扫描中 ${progress.value.done}/${progress.value.total}`;
   return "扫描";
+});
+
+const dumpPct = computed(() => {
+  const { done, total } = dumpProgress.value;
+  if (!total) return 0;
+  return Math.min(100, Math.round((done / total) * 100));
+});
+
+const dumpLabel = computed(() => {
+  if (!dumpSyncing.value) return "同步全市场日K";
+  const phase = dumpProgress.value.phase === "import" ? "导入" : "下载";
+  return dumpProgress.value.total ? `${phase} ${dumpPct.value}%` : phase;
+});
+
+const dumpText = computed(() => {
+  const s = dumpSummary.value;
+  if (!s || dumpSyncing.value) return "";
+  const rows = s.rows >= 10000 ? `${Math.round(s.rows / 10000)} 万根` : `${s.rows} 根`;
+  return `已同步 ${s.codes} 只 / ${rows}，截至 ${s.lastDate}`;
 });
 
 // ── 批量加入自选 / 模拟盘 ──────────────────────────────
@@ -233,7 +256,7 @@ watch(
 );
 
 function runScan() {
-  if (scanning.value) return;
+  if (scanning.value || dumpSyncing.value) return;
   selected.value = [];
   batchHint.value = "";
   if (source.value === "db") scanDb({ nameMap: nameMap.value });
@@ -364,12 +387,25 @@ function fmtTime(d) {
                 自选池
               </button>
             </div>
-            <button type="button" class="scan-btn" :disabled="scanning" @click="runScan">
+            <button
+              type="button"
+              class="dump-btn"
+              :disabled="dumpSyncing || scanning"
+              title="同花顺全市场 10 年日K（下载约 180MB），前复权后写入本地库（约增大 1GB），耗时数分钟"
+              @click="syncMarketDump"
+            >
+              {{ dumpLabel }}
+            </button>
+            <button type="button" class="scan-btn" :disabled="scanning || dumpSyncing" @click="runScan">
               {{ scanLabel }}
             </button>
             <span v-if="scannedAt" class="scan-time">{{ fmtTime(scannedAt) }} 扫描</span>
+            <span v-if="dumpText" class="scan-time">{{ dumpText }}</span>
             <div v-if="scanning" class="progress-track" role="progressbar" :aria-valuenow="progressPct">
               <div class="progress-bar" :style="{ width: progressPct + '%' }" />
+            </div>
+            <div v-else-if="dumpSyncing" class="progress-track" role="progressbar" :aria-valuenow="dumpPct">
+              <div class="progress-bar" :style="{ width: dumpPct + '%' }" />
             </div>
           </div>
 
@@ -662,6 +698,25 @@ function fmtTime(d) {
   background: var(--card-bg);
   color: var(--text-primary);
   box-shadow: var(--shadow-control);
+}
+
+.dump-btn {
+  border: 1px solid var(--border-light);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+.dump-btn:hover:not(:disabled) {
+  color: var(--text-primary);
+  border-color: var(--text-muted);
+}
+.dump-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .scan-btn {

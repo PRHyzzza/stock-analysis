@@ -336,3 +336,26 @@ pub struct AuctionItem {
     /// 异动时间 HH:mm（上海时区）
     pub at: Option<String>,
 }
+
+/// 全市场日 K dump 导入结果
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketDumpSummary {
+    /// 入库的股票数
+    pub codes: i64,
+    /// 入库的日 K 根数
+    pub rows: i64,
+    /// 最早 / 最晚交易日（YYYY-MM-DD）
+    pub first_date: String,
+    pub last_date: String,
+}
+
+/// 全市场 dump 同步进度（Tauri 事件 `market-dump-progress`）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MarketDumpProgress {
+    /// `download`（下载 Parquet）/ `import`（复权后写库）
+    pub phase: String,
+    pub done: u64,
+    pub total: u64,
+}

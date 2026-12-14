@@ -134,6 +134,7 @@ pub fn run() {
             commands::get_kline_history,
             commands::get_kline_codes,
             commands::get_db_stats,
+            commands::sync_market_dump,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

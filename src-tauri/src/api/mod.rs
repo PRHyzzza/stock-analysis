@@ -6,6 +6,7 @@ pub mod fx;
 pub mod hotlist;
 pub mod iwencai;
 pub mod llm;
+pub mod market_dump;
 pub mod tencent;
 pub mod web;
 

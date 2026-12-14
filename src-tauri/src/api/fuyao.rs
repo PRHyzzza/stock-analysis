@@ -31,7 +31,7 @@ use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Fuyao API 基础地址
-const BASE: &str = "https://fuyao.aicubes.cn";
+pub(crate) const BASE: &str = "https://fuyao.aicubes.cn";
 /// 一天的毫秒数
 const MS_DAY: i64 = 86_400_000;
 
@@ -135,7 +135,7 @@ fn weekday_mon0(days: i64) -> i64 {
 // ── HTTP ──────────────────────────────────────────────
 
 /// 业务错误码 → 可读中文（与 `calendar.rs` 的口径一致）
-fn map_code(code: i64, msg: &str, what: &str) -> String {
+pub(crate) fn map_code(code: i64, msg: &str, what: &str) -> String {
     match code {
         2001 => "[NO_API_KEY] 同花顺 API Key 缺失或无效，请在「设置」里填写".to_string(),
         2003 => "[INVALID_KEY] 同花顺 API Key 无该接口权限".to_string(),

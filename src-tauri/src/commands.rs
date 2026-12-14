@@ -3,16 +3,17 @@ use crate::api::{
     fetch_intraday_data, fetch_kline_data,
     fetch_money_flow, fetch_money_flow_eastmoney, fetch_money_flow_history, fetch_search_results,
     fetch_stock_quote, fetch_stock_quotes_batch, fetch_trading_days, fetch_usd_index_history, fuyao,
+    market_dump,
 };
 use crate::db;
 use crate::types::{
     AlertEventInput, AuctionOpportunities, CompareSeries, DateClose, DbStats, HotListData,
-    IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder, MarketIndex,
-    MarketSentiment, MoneyFlow, MoneyFlowHistoryItem, SearchResult, SectorStrength, StockQuote,
-    UpdateInfo,
+    IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder, MarketDumpProgress, MarketDumpSummary,
+    MarketIndex, MarketSentiment, MoneyFlow, MoneyFlowHistoryItem, SearchResult, SectorStrength,
+    StockQuote, UpdateInfo,
 };
 use std::fs;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 /// 把同步的本地库/文件读写挪到阻塞线程池执行。
 /// db.rs 的 record_* / query_* 内部是 `Mutex<Connection>` + 同步 SQLite 调用，
@@ -614,6 +615,69 @@ pub async fn get_kline_codes(
 #[tauri::command]
 pub async fn get_db_stats() -> Result<DbStats, String> {
     blocking("读取库概况", db::stats).await
+}
+
+/// 同步同花顺全市场日 K dump（约 180MB），前复权后写入本地历史库
+#[tauri::command]
+pub async fn sync_market_dump(
+    api_key: Option<String>,
+    app_handle: tauri::AppHandle,
+) -> Result<MarketDumpSummary, String> {
+    let key = fuyao_key(&api_key)
+        .ok_or_else(|| "未配置同花顺 API Key，请在「设置」里填写".to_string())?
+        .to_string();
+    let dir = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| format!("获取 app data dir 失败: {}", e))?;
+    fs::create_dir_all(&dir).map_err(|e| format!("创建数据目录失败: {}", e))?;
+    let daily_path = dir.join("market-dump-daily-k.parquet");
+    let adj_path = dir.join("market-dump-adjustment-factors.parquet");
+
+    // 复权因子先下：dump 是未复权价，缺因子就别继续，否则库里会混进两套价格基准
+    let adj_url = market_dump::fetch_download_url("adjustment-factors", &key).await?;
+    let handle = app_handle.clone();
+    market_dump::download(&adj_url, &adj_path, move |done, total| {
+        emit_dump_progress(&handle, "download", done, total);
+    })
+    .await?;
+    let adj_for_parse = adj_path.clone();
+    let events = blocking("解析复权因子", move || market_dump::load_events(&adj_for_parse)).await?;
+    let _ = fs::remove_file(&adj_path);
+
+    let url = market_dump::fetch_download_url("daily-k", &key).await?;
+    let handle = app_handle.clone();
+    market_dump::download(&url, &daily_path, move |done, total| {
+        emit_dump_progress(&handle, "download", done, total);
+    })
+    .await?;
+
+    let handle = app_handle.clone();
+    let daily_for_import = daily_path.clone();
+    let result = blocking("导入全市场日K", move || {
+        market_dump::import_daily(&daily_for_import, &events, |batch, done, total| {
+            emit_dump_progress(&handle, "import", done, total);
+            db::import_kline_batch("day", &batch).map(|_| ())
+        })
+    })
+    .await;
+
+    // 不保留临时文件：下次同步重新取最新快照与新的预签名链接
+    let _ = fs::remove_file(&daily_path);
+    let _ = fs::remove_file(&adj_path);
+    result
+}
+
+/// 全市场 dump 的进度事件（前端 `market-dump-progress`）
+fn emit_dump_progress(handle: &tauri::AppHandle, phase: &str, done: u64, total: u64) {
+    let _ = handle.emit(
+        "market-dump-progress",
+        MarketDumpProgress {
+            phase: phase.to_string(),
+            done,
+            total,
+        },
+    );
 }
 
 #[cfg(test)]

@@ -296,6 +296,50 @@ pub fn record_kline(code: &str, period: &str, items: &[KlineItem]) {
     });
 }
 
+/// 批量导入全市场日 K（dump 用）：整批一个事务，调用方控制批大小以缩短锁持有时间
+pub fn import_kline_batch(period: &str, rows: &[(String, KlineItem)]) -> Result<usize, String> {
+    if rows.is_empty() {
+        return Ok(0);
+    }
+    let now = now_secs();
+    let mutex = DB.get().ok_or_else(|| "本地历史库未初始化".to_string())?;
+    let conn = mutex
+        .lock()
+        .map_err(|e| format!("本地历史库连接锁中毒: {e}"))?;
+    let tx = conn
+        .unchecked_transaction()
+        .map_err(|e| format!("批量导入事务失败: {e}"))?;
+    {
+        let mut stmt = tx
+            .prepare_cached(
+                "INSERT OR REPLACE INTO kline
+                 (code, period, date, open, high, low, close, volume, turnover, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            )
+            .map_err(|e| format!("批量导入语句失败: {e}"))?;
+        for (code, item) in rows {
+            if item.date.is_empty() {
+                continue;
+            }
+            stmt.execute(params![
+                code,
+                period,
+                item.date,
+                item.open,
+                item.high,
+                item.low,
+                item.close,
+                item.volume,
+                item.turnover,
+                now,
+            ])
+            .map_err(|e| format!("批量导入 K 线失败: {e}"))?;
+        }
+    }
+    tx.commit().map_err(|e| format!("批量导入提交失败: {e}"))?;
+    Ok(rows.len())
+}
+
 /// 落当日资金流向（同一交易日覆盖写入）
 pub fn record_money_flow(code: &str, flow: &MoneyFlow) {
     if code.is_empty() {

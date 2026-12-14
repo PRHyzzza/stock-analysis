@@ -34,7 +34,7 @@ stock-analysis/
 
 ## 2. 数据流
 
-App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 腾讯 GBK / eastmoney 东财 / hotlist 同花顺 / calendar 同花顺交易日历 / llm DeepSeek SSE / web 搜索+抓取 / iwencai 问财 / fx 汇率）
+App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 腾讯 GBK / eastmoney 东财 / hotlist 同花顺 / calendar 同花顺交易日历 / market_dump 全市场日K dump / llm DeepSeek SSE / web 搜索+抓取 / iwencai 问财 / fx 汇率）
 
 模式：每个 composable 返回 `{ data, loading, load(), ... }`，App.vue 统一调用、props 下发。
 
@@ -54,7 +54,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useMoneyFlow` | 资金流向 + 近 30 日历史（2min 节流） | `get_stock_money_flow(_history)` |
 | `useMarketIndices` | 指数 | `get_market_indices` |
 | `useUsdHsiCompare` | 美元指数 vs 恒指对比（打开拉一次不轮询、切区间带 `requestSeq`、失败保留旧图置 `stale`） | `get_usd_hsi_compare` |
-| `useIchimokuScreener` | 一目均衡表三役好転选股（单例）：默认扫**本地库全部日K ≥78 根**的代码，`get_kline_codes` 出候选、逐只 `get_kline_history` 取 140 根；可选自选池本地优先+远端补拉；给有信号候选（count≥1）批量补名称/现价，并按名称剔除 ST；再按 `utils/screenerFilters.js` 做第二层质量筛选（§7.39） | `get_kline_codes` / `get_kline_history` / `get_stock_kline` / `get_stock_quotes_batch` |
+| `useIchimokuScreener` | 一目均衡表三役好転选股（单例）：默认扫**本地库全部日K ≥78 根**的代码，`get_kline_codes` 出候选、逐只 `get_kline_history` 取 140 根；可选自选池本地优先+远端补拉；给有信号候选（count≥1）批量补名称/现价，并按名称剔除 ST；再按 `utils/screenerFilters.js` 做第二层质量筛选（§7.39）；可一键同步全市场日K dump 填满候选池 | `get_kline_codes` / `get_kline_history` / `get_stock_kline` / `get_stock_quotes_batch` / `sync_market_dump` |
 | `useAiAnalysis` | AI 对话：Agent 循环 10 轮上限、流式切股代际守卫、@代码引用、注入预计算指标 | `call_llm(_stream)` |
 | `usePositions` / `useUserProfile` | 持仓+盈亏（港股汇率换算）/ 画像读写 | `get_fx_rate` / `read_save_user_profile` |
 | `usePositionAlerts` | 持仓止损/止盈提醒（单例，§7.12）：每日每类型一次、仅交易时段 | 无（复用 `notify.js`） |
@@ -145,6 +145,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `get_app_version` / `check_for_update` | 本地 / GitHub | 版本 / 更新（直连失败回退系统代理） |
 | `record_alert_events` / `record_watchlist_change` | 本地库 | 前端上报提醒触发 / 自选变更（均不去重，§4.4） |
 | `get_kline_history` / `get_kline_codes` / `get_db_stats` | 本地库 | 回测读日 K（升序，≤2000 根）/ 某周期 ≥N 根的代码清单（带最近快照名称，供一目选股）/ 库概况（行数、只数、日期跨度、大小、事件今日条数、`alertRowsDistinct`） |
+| `sync_market_dump` | 同花顺 Fuyao dump | 全市场 10 年日 K（约 180MB）+ 复权因子 Parquet：流式下载 → 本地前复权 → 分批写 `kline(day)`；进度走事件 `market-dump-progress` |
 
 ### 4.2 数据源特征（quirk 唯一真源）
 
@@ -158,6 +159,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `hotlist.rs` | UTF-8 | JSON API |
 | `calendar.rs` | UTF-8 | 同花顺 Fuyao：需 `X-api-key`，**无参数**固定返回近一年 `yyyy-MM-dd` 升序；**仅 A 股**；业务错误走 HTTP 200 + `code≠0`（2001 无 Key / 2003 无权限 / 4001 限流） |
 | `fuyao.rs` | UTF-8 | 同花顺官方 REST（`https://fuyao.aicubes.cn`，需 `X-api-key`）：检索 / 日 K（仅 `1d`，周月本地聚合）/ 热榜 / 日历；**`volume` 股→手(÷100)，`turnover` 恒 0**；快照不返回 name/换手/PE/振幅，故实时行情**不走** Fuyao；错误码同上 |
+| `market_dump.rs` | Parquet（ZSTD） | 同花顺全市场 dump：`daily-k` 是**未复权**（`adjusted=none`），必须配 `adjustment-factors` 做前复权；同花顺口径是**加减法**（`(价−分红+配股价×配股比例)/(1+送股比例+配股比例)`，按除权日升序依次作用，已与 `adjust=forward` 逐分对齐）；`volume` 股→手、`turnover` 真实元；预签名 URL 仅 5 分钟；行按 `(thscode, date_ms)` 升序，流式按只缓冲 |
 | `fx.rs` | UTF-8 | FRED `DTWEXBGS`（免费无 Key）：美元指数日线，CSV `observation_date,DTWEXBGS`，空值/`.` 跳过；约滞后 1–3 交易日，与恒指按共同交易日对齐不插值。**FRED 前有 WAF，只放行 curl/wget 类 UA**（浏览器/自定义/空 UA 会挂到 15s 超时），故 UA 覆盖为 `curl/8.7.1` 并对连接抖动重试 3 次 |
 
 ### 4.3 代码转换 (helpers.rs)
@@ -185,10 +187,10 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 | `money_flow` | (code, date)（当日快照 + 历史行同表） | 全量 |
 | `alert_event` / `watchlist_change` | 自增（不去重） | 180 天 |
 
-- 写入：`record_quotes` / `record_kline` / `record_money_flow(_history)` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `kline_codes`（按周期分组、过滤最少根数，带最近快照名称）/ `stats()`。
+- 写入：`record_quotes` / `record_kline` / `import_kline_batch`（dump 批量导入，整批一个事务）/ `record_money_flow(_history)` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `kline_codes`（按周期分组、过滤最少根数，带最近快照名称）/ `stats()`。
 - **旁路为准**（§7.18）：自动落库 `void`（失败只 stderr）；`record_*_events` 前端 `history.js` 一律 `.catch` 吞掉；全库不引 chrono，日期由 SQL `date('now','+8 hours')` 生成。
 - 事务：`conn.unchecked_transaction()` + 语句块 `{}` 包住 `prepare`，须先于 `tx.commit()` 出作用域（否则借用冲突）。
-- 回测数据来自 `kline` 表（K 线刷新自然增厚）；远端只给 120 根，首次回测需点「同步更多历史」补齐。
+- 回测数据来自 `kline` 表（K 线刷新自然增厚）；远端只给 120 根，首次回测需点「同步更多历史」补齐；一目选股弹窗的「同步全市场日K」可用 dump 一次填满全市场 10 年日 K（库约 1GB）。
 - **`money_flow` 历史行用 `ON CONFLICT DO UPDATE`，不整行覆盖**：`INSERT OR REPLACE` 会把当日快照已有的 `main_pct` 冲成 0（历史行无主力占比字段，覆盖即丢数据）。
 - **DB/文件 IO 一律 `spawn_blocking`**（§7.32）。画像 `read/save_user_profile` 的 `std::fs` 同理。
 - **`stats()` 是累计值不是配置数**：事件表 `COUNT(*)` 且不去重；`alert_event` 只在通知成功发出后由 `notify.js`→`history.js` 落一行，「提醒 N 次」= 历史真弹过 N 次，回测面板须表述「提醒通知 N 次（累计）」并另给今日条数 / `alertRowsDistinct` / 最近日期。
@@ -264,7 +266,7 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
 18. **本地历史库是旁路**: 自动落库失败绝不能影响行情返回或提醒（`db.rs` 只 eprintln；前端 `history.js` 一律吞掉）；新增埋点写 `db.rs` + 命令转发
 19. **回测口径必须如实标注**: `useSignalBacktest` 只回测日线级规则（T+0/陷阱/量价依赖分时，无法用日 K 回测）；规则三组共 19 条（超短线 9 / 趋势 8 / 量价 2），持有期 1/3/5/10/20/30 日。UI/文档须声明「非重叠交易 + 固定持有期 + 不含日内信号 + 样本 <10 仅供参考」。三条防误读：① `excess` = 规则均收 − `benchmark[N]`（同区间无信号逐日买入持有 N 日），面板须同屏给基准值；② `winRateLower` 是 Wilson 95% 下界，**禁只用裸胜率排序**（排序主键为超额，样本 <10 沉底）；③ `avgMfe`/`avgMae` 只统计入场后 `i+1~i+hold`。「当前状态」区只含这 19 条、只看末根 K 线、须与历史统计视觉分开
 20. **信号事件表已删除**: `signal_event` 表 v3 删除，`history.js` 不再上报信号、后端 `record_signal_events`/`buildSignalEvents` 移除；信号仍实时计算展示，只是不落库（见 §7.26/27）
-21. **K线周期口径**: `klineData` 共享且可切周期（m5/m15/m30/m60/day/week/month），消费方必须显式带周期、标签取自 `utils/klinePeriod.js`，禁硬编码「日K / 5 日均线」；只吃日K的逻辑（T+0 趋势、MACD 背离）走 `klineCache` 日K缓存，取不到就跳过并披露
+21. **K线周期口径**: `klineData` 共享且可切周期（m5/m15/m30/m60/day/week/month），消费方必须显式带周期、标签取自 `utils/klinePeriod.js`，禁硬编码「日K / 5 日均线」；只吃日K的逻辑（T+0 趋势、MACD 背离）走 `klineCache` 日K缓存，取不到就跳过并披露。全市场 dump 是**未复权**价，入库前必须用复权因子做前复权（同花顺加减法口径），禁把未复权价直接混进 `kline`
 22. **筹码口径必须如实标注**: 筹码是「成交量按价格分布」的**估算**；换手率衰减只在日K+取到换手率时启用（`chipOptionsFromQuote`，衰减系数默认 1，各根换手率由量比折算、无需流通股本），未启用（分钟/周/月、缺换手率、停牌）须说清「未做换手率衰减、老筹码偏高」，启用的标出所用最新换手率；UI 与 AI 均按 `chipData.decayed` 取文案，禁无标注展示筹码峰/获利比例
 23. **持仓行情写入必须走白名单**: `usePositions.updatePositionQuote` 禁 `{...pos, ...quote}` 展开，只逐字段拷贝行情字段（`price/prevClose/change/changePct/high/low/open/turnoverRate/pe/amplitude/volume/turnover/quoteAt`），否则用户手填字段（`name/quantity/buyPrice/阈值`）被静默覆盖；用户字段改动走 `updatePositionFields`
 24. **当日盈亏不得用成本价替代缺失行情**: 当日盈亏 = Σ(现价 − 昨收) × 数量 × 汇率，缺 `prevClose` 计入 `dayProfit.missing` 且不进涨跌家数、`dayChangePct=null`（禁回退成本价把「无数据」伪装成「涨跌 0」）；行业覆盖不足按 `coveragePct`/`unknownCount` 披露
@@ -340,7 +342,7 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
     - **完整成云需 ≥ 52+26=78 根**：不足时 `ready=false`、云上下沿 null，UI 与 AI 须如实显示「K 线不足/云不足」，禁残缺值假装成云；AI 注入仅在 `ready=true` 时附带
     - **云位置与三役是形态描述不是买卖信号**：`cloud.position` 为上/中/下；`threeRoles.bullish`（转换>基准 且 迟行>26 根前收盘 且 价在云上），`bearish` 全反向；禁把「三役好転」表述为买入建议。技术分析弹窗的「三役」徽标必须带当前周期（日K/周K/分钟K，取自 `klinePeriod.js`）；`ready=false` 时显示「云不足」，不得把 false 当成「多空混合」
     - **综合倾向 `ichimokuBias` 直接给「看多/看空/中性」**：四项各 ±1/0（价相对云 / 转换 vs 基准 / 迟行 vs 26 根前收盘 / 云色），合计 −4~+4，≥+2 看多、≤−2 看空、其余中性；云未成形一律中性并置 `complete=false`；UI/AI 文案须注明「形态倾向、不是买卖建议」
-    - **选股扫描的候选池是本地库，不是实时全市场**：腾讯/同花顺无批量日 K 接口，逐只拉 5,000+ 只必然限流；`useIchimokuScreener` 用 `get_kline_codes(day, ≥78)` 从 `kline` 表取候选、逐只读 140 根（最新一根只需 78 根），再按 `threeRolesSeries` 逐根判三役。全量候选不拉行情，只为 3/3 与 2/3 候选（上限 800）批量补名称/现价；单次渲染上限 400 行。UI 必须给「已扫描 / 可判定 / 跳过 / 失败」与逐只数据截止日，跳过必须可见（不足 78 根不得静默消失）；`get_kline_codes` 的名称来自 `quote_snapshot`，取不到就显示代码
+    - **选股扫描的候选池是本地库，不是实时全市场**：逐只联网拉 5,000+ 只必然限流；全市场历史由 `sync_market_dump`（同花顺 Parquet dump，前复权后入库）填充；`useIchimokuScreener` 用 `get_kline_codes(day, ≥78)` 从 `kline` 表取候选、逐只读 140 根（最新一根只需 78 根），再按 `threeRolesSeries` 逐根判三役。全量候选不拉行情，只为 3/3 与 2/3 候选（上限 800）批量补名称/现价；单次渲染上限 400 行。UI 必须给「已扫描 / 可判定 / 跳过 / 失败」与逐只数据截止日，跳过必须可见（不足 78 根不得静默消失）；`get_kline_codes` 的名称来自 `quote_snapshot`，取不到就显示代码
     - **「刚转」必须区分已好転与刚发生**：`threeRolesSeries(res, 5)` 的 `bullishSince` 是当前连续好転段起点；`sinceConfirmed=false` 表示好転段从库内首根可比较 K 线就开始，UI 只能说「至少 N 根前」，不能断言「N 根前刚转」。2/3 列「好転间近」并写明缺项，1/3 与 0/3 默认不进推荐列表
     - **ST 必须按名称剔除，不得按代码猜**：ST 只在名称上可辨（`utils/stockName.js::isSTName`，支持 `ST/*ST/S*ST/SST` 与 `XD/XR/DR` 前缀）。选股结果先给有信号候选（`count≥1`）批量补名称，再剔除确认的 ST；名称未取到的候选计入 `summary.stUnknown` 并在 UI 明示「ST 未校验」，禁静默把未知当非 ST。批量加入自选/模拟盘只对剔除后的结果生效；模拟盘池只收 6 位裸码 A 股（港股不入池），自选允许港股
     - **第二层质量筛选是同一批日 K 上的纯函数，不是新数据源**：`utils/screenerFilters.js::evaluateScreenerFilters` 在扫描已读的 140 根上算：日 K ≥120 根、现价 ≥2 元、20 日均成交额 ≥1 亿元；距云上沿 ≤10%（在云下不因这条被否）；云厚 ≥1.5%；MA5>MA10>MA20 且 MA20 较 5 根前上行、现价站上 MA20，MACD DIF>DEA 且 >0；5 日均量 ≥20 日均量×1.1；20 日涨幅跑赢上证。上证日 K 取 `sh000001`，缺失时相对强度中性放行；港股成交量单位不统一，流动性条件对港股中性放行。两条中性项都不得静默否决。所有条件只描述形态质量与追高风险，不是买卖信号；是否改善胜率须用本地库回测（超额 + Wilson 下界 + 样本≥30）验证，UI 不得写「提高胜率」。开关默认开启，逐只为未通过原因（`quality.reasons`）可见；`summary.qualified / qualityFailed / qualityFails` 与漏斗计数由扫描层汇总
