@@ -1952,9 +1952,6 @@ async fn fetch_sector_snapshots(
 #[derive(Debug, Clone, Copy)]
 struct IndexBar {
     date_ms: i64,
-    high: f64,
-    low: f64,
-    close: f64,
     volume: f64,
 }
 
@@ -2026,13 +2023,7 @@ fn parse_hist_batch(data: &Value) -> HashMap<String, Vec<IndexBar>> {
                             return None;
                         }
                         let volume = opt_num(&b["volume"]).unwrap_or(0.0);
-                        Some(IndexBar {
-                            date_ms,
-                            high,
-                            low,
-                            close,
-                            volume,
-                        })
+                        Some(IndexBar { date_ms, volume })
                     })
                     .collect()
             })

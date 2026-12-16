@@ -2,7 +2,7 @@
  * useSignalBacktest — 基于本地历史日 K 的信号回测与胜率统计
  *
  * 说明（重要）：现有 `useT0Signals` / `useVolumeSignals` / `useTrapSignals` 的规则全部依赖
- * **分时数据**（日内时间序列），而本地历史库只沉淀日 K 与行情快照，因此无法直接对它们回测。
+ * **分时数据**（日内时间序列），而本地历史库只沉淀日 K 与代码名称，因此无法直接对它们回测。
  * 本模块只回测**日线级**规则（复用 useTechIndicators / useSupportResistance 的纯函数），
  * 日内信号要回测需另行落库分时数据（后续可扩展）。
  *
