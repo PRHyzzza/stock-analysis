@@ -22,6 +22,11 @@ const {
   sentimentError,
   sentimentLoading,
   loadSentiment,
+  ladder,
+  ladderInfo,
+  ladderError,
+  ladderLoading,
+  loadLadder,
 } = useMarketSentiment();
 
 const BOARD_LABELS = {
@@ -94,6 +99,24 @@ const boards = computed(() =>
 
 const themes = computed(() => sentiment.value?.themes || []);
 
+// ── 连板天梯（近 30 交易日）──────────────────────────────────
+const hasLadder = computed(() => !!ladder.value?.days?.length);
+
+const ladderRows = computed(() =>
+  (ladderInfo.value.levels || [])
+    .filter((l) => l.samples > 0 || l.todayCount > 0)
+    .map((l) => ({
+      ...l,
+      rateText: l.ratePct == null ? "—" : `${Math.round(l.ratePct)}%`,
+    }))
+);
+
+const ladderRange = computed(() => {
+  const { oldestDate, newestDate } = ladderInfo.value;
+  if (!oldestDate || !newestDate) return "";
+  return oldestDate === newestDate ? newestDate : `${oldestDate.slice(5)}~${newestDate.slice(5)}`;
+});
+
 const missingText = computed(() =>
   (info.value.missing || []).map((m) => MISSING_LABELS[m] || m).join("、")
 );
@@ -106,12 +129,15 @@ function clock(ms) {
 
 function refresh() {
   loadSentiment(true);
+  loadLadder(true);
 }
 
 watch(
   () => props.show,
   (show) => {
-    if (show) loadSentiment();
+    if (!show) return;
+    loadSentiment();
+    loadLadder();
   }
 );
 </script>
@@ -183,17 +209,46 @@ watch(
               </div>
             </div>
 
-            <section v-if="boards.length" class="sentiment-section">
+            <section v-if="boards.length || hasLadder || ladderLoading || ladderError" class="sentiment-section">
               <div class="section-head">
                 <span class="section-title">连板梯队</span>
-                <span class="section-note">晋级率 = 本档由低一档晋级</span>
+                <span v-if="boards.length" class="section-note">当日分布 · 晋级率 = 本档由低一档晋级</span>
               </div>
-              <div class="board-list">
+              <div v-if="boards.length" class="board-list">
                 <div v-for="b in boards" :key="b.label" class="board-row">
                   <span class="board-level">{{ b.label }}</span>
                   <span class="board-count">{{ b.count }} 家</span>
                   <span class="board-promo">{{ b.promotion }}</span>
                 </div>
+              </div>
+
+              <div class="ladder-block">
+                <div class="section-head ladder-head">
+                  <span class="ladder-title">近 30 交易日晋级率</span>
+                  <span v-if="hasLadder" class="section-note">
+                    {{ ladderRange }} · 仅计已有次日结果 · 样本 &lt;10 仅供参考
+                  </span>
+                </div>
+                <div v-if="hasLadder" class="ladder-list">
+                  <div class="ladder-row ladder-row--head">
+                    <span>档位</span>
+                    <span>样本</span>
+                    <span>晋级</span>
+                    <span class="ladder-rate">晋级率</span>
+                  </div>
+                  <div v-for="r in ladderRows" :key="r.id" class="ladder-row">
+                    <span class="board-level">{{ r.label }}</span>
+                    <span class="ladder-num">{{ r.samples }}</span>
+                    <span class="ladder-num">{{ r.promoted }}</span>
+                    <span
+                      class="ladder-rate"
+                      :class="{ 'is-unreliable': !r.reliable }"
+                      :title="!r.reliable ? '样本不足 10，仅供参考' : ''"
+                    >{{ r.rateText }}</span>
+                  </div>
+                </div>
+                <div v-else-if="ladderLoading" class="section-empty">加载连板天梯…</div>
+                <div v-else-if="ladderError" class="section-empty">{{ ladderError }}</div>
               </div>
             </section>
 
@@ -451,6 +506,59 @@ watch(
   text-align: right;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+.ladder-block {
+  margin-top: 14px;
+}
+
+.ladder-head {
+  margin-bottom: 6px;
+}
+
+.ladder-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ladder-list {
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.ladder-row {
+  display: grid;
+  grid-template-columns: 72px 1fr 1fr 64px;
+  align-items: center;
+  padding: 7px 14px;
+  font-size: 12px;
+  border-top: 1px solid var(--border-light);
+}
+.ladder-row:first-child {
+  border-top: none;
+}
+
+.ladder-row--head {
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--fog);
+}
+
+.ladder-num {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ladder-rate {
+  text-align: right;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ladder-rate.is-unreliable {
+  color: var(--text-muted);
 }
 
 .theme-list {

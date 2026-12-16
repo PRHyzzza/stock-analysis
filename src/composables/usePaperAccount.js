@@ -38,7 +38,7 @@ import { describeScore, scoreBars } from "../utils/paperScore.js";
 import { DEFAULT_HOT_SELECT_CONFIG, describeHotCandidate, scoreHotCandidate } from "../utils/hotSelect.js";
 import { sectorBoostOf } from "../utils/marketSentiment.js";
 import { useMarketSentiment } from "./useMarketSentiment.js";
-import { auctionFlagsOf, promotionStats } from "../utils/eventSignals.js";
+import { auctionFlagsOf } from "../utils/eventSignals.js";
 import { queryIwencai } from "./iwencaiClient.js";
 import { pickPaperPoolCandidates } from "./useIwencaiRobot.js";
 import {
@@ -186,13 +186,18 @@ export function usePaperAccount() {
   const poolScoreBusy = ref(false);
   const poolScoreProgress = ref({ done: 0, total: 0 });
 
-  // 情绪由 useMarketSentiment 单例持有：模拟盘与情绪面板共用同一份快照
+  // 情绪与连板天梯由 useMarketSentiment 单例持有：模拟盘与情绪面板共用同一份快照
   const {
     sentiment,
     sentimentInfo,
     sentimentError,
     sentimentLoading,
     loadSentiment,
+    ladder,
+    ladderInfo,
+    ladderError,
+    ladderLoading,
+    loadLadder,
   } = useMarketSentiment();
 
   const sectorStrength = ref({ quotes: [], by_stock: [] });
@@ -203,12 +208,6 @@ export function usePaperAccount() {
     for (const q of sectorStrength.value?.quotes || []) map.set(q.thscode, q.change_pct);
     return map;
   });
-
-  const ladder = ref(null);
-  const ladderError = ref("");
-  const ladderLoading = ref(false);
-  const ladderInfo = computed(() => promotionStats(ladder.value?.days || []));
-  let ladderFetchedAt = 0;
 
   const auctionFlags = ref(new Map());
   const auctionError = ref("");
@@ -849,31 +848,7 @@ export function usePaperAccount() {
     }
   }
 
-  // ── 连板 / 竞价 ──────────────────────────────────────────
-  async function loadLadder(force = false) {
-    const key = getFuyaoKey();
-    if (!key) {
-      ladder.value = null;
-      ladderError.value = "未配置同花顺 API Key，连板晋级不可用";
-      return ladderInfo.value;
-    }
-    if (!force && ladder.value && Date.now() - ladderFetchedAt < 10 * 60 * 1000) return ladderInfo.value;
-    if (ladderLoading.value) return ladderInfo.value;
-    ladderLoading.value = true;
-    try {
-      const data = await invoke("get_limit_up_ladder", { apiKey: key });
-      ladder.value = data || null;
-      ladderFetchedAt = Date.now();
-      ladderError.value = data?.days?.length ? "" : "连板天梯返回空数据";
-    } catch (e) {
-      ladder.value = null;
-      ladderError.value = String(e?.message || e);
-    } finally {
-      ladderLoading.value = false;
-    }
-    return ladderInfo.value;
-  }
-
+  // ── 竞价 ────────────────────────────────────────────────
   async function loadAuction(codes, force = false) {
     const list = (Array.isArray(codes) ? codes : []).map((c) => String(c ?? "").trim()).filter((c) => /^\d{6}$/.test(c));
     if (!list.length) {

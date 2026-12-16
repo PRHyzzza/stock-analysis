@@ -4,7 +4,7 @@
  *
  * 候选池：本地历史库日 K（默认，零网络）或自选池（不足 78 根时逐只补拉远端）。
  * 只做形态筛选：三役 = 转换线>基准线 + 迟行>26 根前收盘 + 价格在云上。
- * 结果按「好転 > 刚转 > 2/3 间近」排序，并逐只披露数据截止日；
+ * 结果只列三役好転 / 刚转两档，并逐只披露数据截止日；
  * 形态描述不是买卖建议，不自动加自选、不下单。
  */
 import { computed, ref, watch } from "vue";
@@ -14,6 +14,7 @@ import {
 } from "../composables/useIchimokuScreener.js";
 import { usePaperAccount } from "../composables/usePaperAccount.js";
 import { fmtNum, fmtPctOrDash, trendClass } from "../utils/format.js";
+import { SCREENER_FILTER_LABELS } from "../utils/screenerFilters.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -51,17 +52,7 @@ const filter = ref("bullish");
 /** 第二层质量筛选开关：默认开启，叠加在三役/刚转/2·3 之上 */
 const qualityOnly = ref(true);
 
-const QUALITY_LABELS = {
-  data: "数据",
-  price: "价格",
-  liquidity: "流动性",
-  noChase: "不追高",
-  cloudThickness: "云厚",
-  ma: "均线",
-  macd: "MACD",
-  volume: "量能",
-  relative: "相对强度",
-};
+const QUALITY_LABELS = SCREENER_FILTER_LABELS;
 
 const nameMap = computed(() =>
   Object.fromEntries(
@@ -69,23 +60,26 @@ const nameMap = computed(() =>
   )
 );
 
+/** 筛选 chip 计数与当前表格口径一致：质量开关开启时只数质量通过的行 */
 const filters = computed(() => {
-  const rows = results.value;
+  const rows = qualityOnly.value
+    ? results.value.filter((r) => r.quality?.pass)
+    : results.value;
   return [
     { id: "bullish", label: "三役好転", n: rows.filter((r) => r.bullish).length },
     { id: "fresh", label: "刚转", n: rows.filter((r) => r.fresh).length },
-    { id: "near", label: "2/3 间近", n: rows.filter((r) => r.count === 2).length },
-    { id: "all", label: "全部", n: rows.length },
   ];
 });
 
-/** 先按三役/刚转/2·3 档位取基础集合，再叠加质量开关 */
+/** 质量开关开启时所有可见行都已通过，「质量」列恒为“通过”，不占列宽 */
+const showQualityCol = computed(() => !qualityOnly.value);
+
+/** 先按三役/刚转档位取基础集合，再叠加质量开关 */
 const baseFiltered = computed(() => {
   const rows = results.value;
-  if (filter.value === "bullish") return rows.filter((r) => r.bullish);
-  if (filter.value === "fresh") return rows.filter((r) => r.fresh);
-  if (filter.value === "near") return rows.filter((r) => r.count === 2);
-  return rows;
+  return filter.value === "fresh"
+    ? rows.filter((r) => r.fresh)
+    : rows.filter((r) => r.bullish);
 });
 
 const filtered = computed(() =>
@@ -111,7 +105,7 @@ const qualityFunnel = computed(() => {
   return out;
 });
 
-/** 单次最多渲染多少行：全市场「全部」可达 5,000+，不把整表一次性塞进 DOM */
+/** 单次最多渲染多少行：全市场好転可达数百~上千，不把整表一次性塞进 DOM */
 const DISPLAY_MAX = 400;
 const visible = computed(() => filtered.value.slice(0, DISPLAY_MAX));
 
@@ -246,7 +240,12 @@ const watchlistEmpty = computed(
 watch(
   () => props.show,
   (show) => {
-    if (show && !scannedAt.value && !scanning.value) {
+    if (!show) {
+      // ESC / 遮罩关闭与按钮关闭同口径：离开即取消在跑的扫描
+      cancel();
+      return;
+    }
+    if (!scannedAt.value && !scanning.value && !dumpSyncing.value) {
       source.value = "db";
       selected.value = [];
       batchHint.value = "";
@@ -263,8 +262,13 @@ function runScan() {
   else scanWatchlist(props.watchlist);
 }
 
+/** 同步完成后结果已作废：弹窗仍开着就按当前来源自动重扫一次 */
+async function handleDumpSync() {
+  await syncMarketDump();
+  if (props.show && dumpSummary.value) runScan();
+}
+
 function closeModal() {
-  cancel();
   emit("close");
 }
 
@@ -276,15 +280,6 @@ function openStock(row) {
     changePct: row.changePct,
   });
   closeModal();
-}
-
-/** 缺项：用文字写明哪一项没满足，而不是只给 2/3 */
-function missingText(row) {
-  const miss = [];
-  if (!row.tenkanAbove) miss.push("转换线在基准线下");
-  if (!row.chikouAbove) miss.push("迟行在 26 根前收盘下");
-  if (!row.aboveCloud) miss.push(row.cloudPosition === "inside" ? "价格在云中" : "价格在云下");
-  return miss.length ? miss.join(" · ") : "—";
 }
 
 function qualityText(row) {
@@ -313,16 +308,6 @@ function cloudText(row) {
   const pos =
     row.cloudPosition === "above" ? "云上" : row.cloudPosition === "below" ? "云下" : "云中";
   return `${pos} · ${row.cloudBullish ? "阳云" : "阴云"}`;
-}
-
-function roleClass(row) {
-  if (row.count === 3) return "is-bull";
-  if (row.count === 2) return "is-near";
-  return "is-muted";
-}
-
-function biasClass(row) {
-  return row.bias === "看多" ? "up" : row.bias === "看空" ? "down" : "is-muted";
 }
 
 function fmtTime(d) {
@@ -392,7 +377,7 @@ function fmtTime(d) {
               class="dump-btn"
               :disabled="dumpSyncing || scanning"
               title="同花顺全市场 10 年日K（下载约 180MB），前复权后写入本地库（约增大 1GB），耗时数分钟"
-              @click="syncMarketDump"
+              @click="handleDumpSync"
             >
               {{ dumpLabel }}
             </button>
@@ -563,7 +548,7 @@ function fmtTime(d) {
             <div v-else-if="!filtered.length" class="state-block">
               <div class="state-icon">—</div>
               <div class="state-text">当前筛选下没有标的</div>
-              <div class="state-sub">试试「2/3 间近」或「全部」。</div>
+              <div class="state-sub">试试「三役好転」或关闭质量通过。</div>
             </div>
 
             <table v-else class="screener-table">
@@ -572,12 +557,9 @@ function fmtTime(d) {
                   <th class="col-check" aria-label="选择"></th>
                   <th class="col-stock">股票</th>
                   <th class="col-num">现价 / 涨跌</th>
-                  <th class="col-role">三役</th>
-                  <th class="col-miss">缺项</th>
-                  <th class="col-quality">质量</th>
+                  <th v-if="showQualityCol" class="col-quality">质量</th>
                   <th class="col-turn">好転起点</th>
                   <th class="col-cloud">云</th>
-                  <th class="col-bias">倾向</th>
                   <th class="col-date">截至</th>
                 </tr>
               </thead>
@@ -611,11 +593,8 @@ function fmtTime(d) {
                     <span class="price">{{ fmtNum(row.price) }}</span>
                     <span class="chg" :class="trendClass(row.changePct)">{{ fmtPctOrDash(row.changePct) }}</span>
                   </td>
-                  <td class="col-role">
-                    <span class="role-badge" :class="roleClass(row)">{{ row.count }}/3</span>
-                  </td>
-                  <td class="col-miss">{{ missingText(row) }}</td>
                   <td
+                    v-if="showQualityCol"
                     class="col-quality"
                     :class="{ 'is-fail': row.quality && !row.quality.pass }"
                     :title="qualityTitle(row)"
@@ -626,7 +605,6 @@ function fmtTime(d) {
                     {{ turnText(row) }}
                   </td>
                   <td class="col-cloud">{{ cloudText(row) }}</td>
-                  <td class="col-bias" :class="biasClass(row)">{{ row.bias }}</td>
                   <td class="col-date">{{ row.lastDate || "—" }}</td>
                 </tr>
               </tbody>
@@ -946,6 +924,10 @@ function fmtTime(d) {
   white-space: nowrap;
 }
 
+.screener-table thead th.col-num {
+  text-align: right;
+}
+
 .screener-table td {
   padding: 8px 10px;
   border-bottom: 1px solid var(--border-light);
@@ -1007,36 +989,6 @@ function fmtTime(d) {
   font-size: 11px;
 }
 
-.col-role {
-  white-space: nowrap;
-}
-.role-badge {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: var(--radius-full);
-  font-size: 11px;
-  font-weight: 600;
-}
-.role-badge.is-bull {
-  background: var(--apricot-wash);
-  color: var(--rust);
-}
-.role-badge.is-near {
-  background: var(--warn-bg);
-  color: var(--warn-ink);
-}
-.role-badge.is-muted {
-  background: var(--fog);
-  color: var(--text-muted);
-}
-
-.col-miss {
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.45;
-  min-width: 150px;
-}
-
 .col-quality {
   color: var(--text-muted);
   font-size: 11px;
@@ -1061,21 +1013,6 @@ function fmtTime(d) {
   white-space: nowrap;
   color: var(--text-secondary);
   font-size: 11px;
-}
-
-.col-bias {
-  white-space: nowrap;
-  font-size: 11.5px;
-  font-weight: 500;
-}
-.col-bias.up {
-  color: var(--rust);
-}
-.col-bias.down {
-  color: var(--text-secondary);
-}
-.col-bias.is-muted {
-  color: var(--text-muted);
 }
 
 .col-date {
