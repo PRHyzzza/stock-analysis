@@ -80,8 +80,7 @@ const maLatestValues = ref({});
 const activeMaPeriods = computed(() => settings.klineMaPeriods || [5, 10, 20, 30]);
 const show30DayHL = computed(() => settings.klineShow30DayHL !== false);
 
-// ── 一目均衡表叠加（五条线 + 云） ──────────────────────────────
-const showIchimoku = ref(false);
+// ── 一目均衡表叠加（五条线 + 云，常开） ──────────────────────────
 const ichimokuBiasValue = ref(null);
 const ichimokuSeries = {};
 let ichimokuCloud = null;
@@ -189,7 +188,7 @@ function clearIchimoku() {
 
 function updateIchimoku(newData) {
   if (!chart || !candleSeries) return;
-  if (!showIchimoku.value || !newData || newData.length === 0) {
+  if (!newData || newData.length === 0) {
     clearIchimoku();
     return;
   }
@@ -212,11 +211,6 @@ function updateIchimoku(newData) {
   ichimokuCloud.setData(cloudData);
   ichimokuBiasValue.value = ichimokuBias(res);
 }
-
-// 切换一目均衡表按钮时即时重绘
-watch(showIchimoku, () => {
-  if (props.data && props.data.length > 0) updateIchimoku(props.data);
-});
 
 /** 图上一目结论徽标配色 */
 const ichimokuVerdictClass = computed(() => {
@@ -467,8 +461,8 @@ function updateChartData(newData) {
     }
   }
 
-  // 一目均衡表叠加（开启时）
-  if (showIchimoku.value) updateIchimoku(newData);
+  // 一目均衡表叠加
+  updateIchimoku(newData);
 
   // 仅当数据身份变化（切换股票/周期）时 fitContent，
   // 定时刷新（默认 120s）不重置用户缩放/平移
@@ -637,16 +631,8 @@ onUnmounted(() => {
             @click="emit('change-period', 'month')"
           >月 K</button>
         </div>
-        <button
-          class="ichimoku-toggle"
-          :class="{ active: showIchimoku }"
-          :aria-pressed="showIchimoku"
-          :aria-label="showIchimoku ? '隐藏一目均衡表' : '显示一目均衡表'"
-          title="一目均衡表"
-          @click="showIchimoku = !showIchimoku"
-        >一目</button>
         <span
-          v-if="showIchimoku && ichimokuBiasValue"
+          v-if="ichimokuBiasValue"
           class="ichimoku-verdict"
           :class="ichimokuVerdictClass"
         >{{ ichimokuBiasValue.verdict }}</span>
@@ -655,13 +641,11 @@ onUnmounted(() => {
             <span class="legend-dot" :style="{ background: ALL_MA_COLORS[p] || CHART_TEXT }"></span>
             MA{{ p }} <span class="ma-value">{{ fmtNum(maLatestValues[p]) }}</span>
           </span>
-          <template v-if="showIchimoku">
-            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.tenkan }"></span>转</span>
-            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.kijun }"></span>基</span>
-            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.senkouA }"></span>先A</span>
-            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.senkouB }"></span>先B</span>
-            <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.chikou }"></span>迟行</span>
-          </template>
+          <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.tenkan }"></span>转</span>
+          <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.kijun }"></span>基</span>
+          <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.senkouA }"></span>先A</span>
+          <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.senkouB }"></span>先B</span>
+          <span class="legend-item"><span class="legend-dot" :style="{ background: ICHIMOKU_COLORS.chikou }"></span>迟行</span>
         </div>
       </div>
     </div>
@@ -762,33 +746,6 @@ onUnmounted(() => {
   background: var(--card-bg);
   color: var(--ink);
   box-shadow: var(--shadow-card);
-}
-
-/* 一目均衡表叠加开关 */
-.ichimoku-toggle {
-  padding: 5px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 500;
-  font-family: inherit;
-  cursor: pointer;
-  background: transparent;
-  color: var(--text-muted);
-  transition: all var(--transition-fast);
-  letter-spacing: -0.009em;
-}
-.ichimoku-toggle:hover {
-  color: var(--text-secondary);
-  background: var(--hover-bg);
-}
-.ichimoku-toggle:active {
-  transform: scale(0.98);
-}
-.ichimoku-toggle.active {
-  background: var(--apricot-wash);
-  color: var(--rust);
-  border-color: transparent;
 }
 
 .ichimoku-verdict {
