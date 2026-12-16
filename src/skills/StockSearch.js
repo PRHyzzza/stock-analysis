@@ -35,7 +35,7 @@ export default {
   toolImpl: {
     async search_stocks({ keyword }) {
       try {
-        return JSON.stringify(await invoke("search_stocks", { keyword, apiKey: getFuyaoKey() }), null, 2);
+        return JSON.stringify(await invoke("search_stocks", { keyword, apiKey: getFuyaoKey() }));
       } catch (e) {
         return `[错误] 股票搜索失败: ${e}`;
       }

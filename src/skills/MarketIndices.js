@@ -26,7 +26,7 @@ export default {
   toolImpl: {
     async get_market_indices() {
       try {
-        return JSON.stringify(await invoke("get_market_indices"), null, 2);
+        return JSON.stringify(await invoke("get_market_indices"));
       } catch (e) {
         return `[错误] 获取大盘指数失败: ${e}`;
       }

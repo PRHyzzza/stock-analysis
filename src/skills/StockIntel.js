@@ -158,7 +158,7 @@ export default {
         if (!Array.isArray(data) || data.length === 0) {
           return "[空结果] 当日没有匹配的异动解读";
         }
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取异动解读失败: ${e}`;
       }
@@ -182,7 +182,7 @@ export default {
             stocks: (seat.stocks || []).slice(0, 20),
           }));
         }
-        return JSON.stringify(payload, null, 2);
+        return JSON.stringify(payload);
       } catch (e) {
         return `[错误] 获取龙虎榜失败: ${e}`;
       }
@@ -197,7 +197,7 @@ export default {
           kind: kind || null,
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取所属板块失败: ${e}`;
       }
@@ -207,7 +207,7 @@ export default {
       try {
         const data = await invoke("get_abnormal_monitor", { apiKey: getFuyaoKey() });
         if (!Array.isArray(data) || data.length === 0) return "[空结果] 当前无严重异动/重点监控记录";
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取异动监控失败: ${e}`;
       }
@@ -222,7 +222,7 @@ export default {
           stage: stage || "final",
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取集合竞价快照失败: ${e}`;
       }
@@ -235,7 +235,7 @@ export default {
           limit: limit || 20,
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取集合竞价机会失败: ${e}`;
       }

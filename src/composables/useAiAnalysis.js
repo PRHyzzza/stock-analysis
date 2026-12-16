@@ -1,8 +1,9 @@
 import { ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { getMergedTools, getMergedToolImpl, getToolImpl } from "../skills/index.js";
+import { getMergedTools, getMergedToolImpl } from "../skills/index.js";
 import { PICKS_MARKER } from "../skills/StockPicks.js";
-import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached } from "./aiContext.js";
+import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached, beijingTimeMinute } from "./aiContext.js";
+import { trimMessagesToBudget, truncateToolResult, stubOldToolResults } from "../utils/aiContextBudget.js";
 import { callLlmStream } from "./llmClient.js";
 import { useSettings } from "./useSettings.js";
 import { loadStockMessages, saveStockMessages, isStockInWatchlist } from "./aiMessageStore.js";
@@ -47,83 +48,13 @@ function buildTools(webSearchEnabled) {
   };
 }
 
-/**
- * 按字符预算裁剪历史消息（从最新往前保留，总字符不超过 maxChars，至少保留最后一条）
- * 防止长对话 token 超限，控制成本
- */
-function trimMessagesToBudget(messages, maxChars = 6000) {
-  const result = [];
-  let total = 0;
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const len = (messages[i].content || "").length;
-    if (result.length > 0 && total + len > maxChars) break;
-    result.unshift(messages[i]);
-    total += len;
-  }
-  return result;
-}
-
 /** 各场景 max_tokens（后端缺省 393216，前端按场景收紧以控制成本与延迟） */
 const MAX_TOKENS_MAIN = 8192;    // 主对话 / Agent 循环
 
 /**
- * 单个工具结果的字符上限：分时一次约 3 万字符、K 线上万字符，
- * 10 轮 Agent 循环全量重发会让上下文迅速膨胀，按工具类型截断
- */
-const TOOL_RESULT_MAX_CHARS = {
-  get_stock_intraday: 6000,   // 分时约 240 点 → 约 60 点
-  get_stock_kline: 8000,      // K 线约 120 根 → 约 60 根
-  get_stock_money_flow: 3000,
-  get_hot_list: 6000,
-  web_fetch: 8000,
-  stock_screener: 8000,
-  get_stock_financial: 4000,
-  get_dragon_tiger_list: 6000,
-  get_financial_indicators: 4000,
-  get_stock_notices: 4000,
-  get_stock_news: 5000,
-  get_notice_detail: 5000,
-  get_skyrocket_list: 6000,
-  get_hot_history: 4000,
-};
-const DEFAULT_TOOL_MAX_CHARS = 6000;
-const OMIT_MARK = "\n…（内容过长，已省略；如需完整数据请缩小范围后重查）";
-
-/** 按工具名截断工具结果（保留头部关键字段，截断处显式标注「已省略」） */
-function truncateToolResult(fnName, result) {
-  const text = typeof result === "string" ? result : JSON.stringify(result ?? "");
-  const max = TOOL_RESULT_MAX_CHARS[fnName] ?? DEFAULT_TOOL_MAX_CHARS;
-  if (!text || text.length <= max) return text;
-  return text.slice(0, max) + OMIT_MARK;
-}
-
-/** 单次请求总字符预算（system + 历史 + 工具结果合计） */
-const CONTEXT_CHAR_BUDGET = 48000;
-const STUB_TOOL_CONTENT = "[已省略：较早的工具结果，超出上下文预算]";
-
-function contextChars(list) {
-  return list.reduce((n, m) => n + (typeof m.content === "string" ? m.content.length : 0), 0);
-}
-
-/**
- * 上下文总预算裁剪：超限时把最旧的工具结果替换为占位文本。
- * 不直接删除 tool 消息——tool_calls 与 role:tool 必须成对，删除会导致 API 报错
- */
-function stubOldToolResults(list, maxChars = CONTEXT_CHAR_BUDGET) {
-  while (contextChars(list) > maxChars) {
-    // 用内容比对判断「已占位」，不给消息对象加内部字段——避免把 _stubbed 之类的
-    // 私有字段一起发到 API（部分实现会因未知字段 400）并写进本地会话存档
-    const idx = list.findIndex(
-      (m, i) => i > 0 && m.role === "tool" && m.content !== STUB_TOOL_CONTENT,
-    );
-    if (idx < 0) break;
-    list[idx] = { ...list[idx], content: STUB_TOOL_CONTENT };
-  }
-  return list;
-}
-
-/**
  * 构建全局 AI 对话的系统提示词（无股票上下文）
+ * 静态内容（工具说明/规则/注意事项）必须排在动态内容（时间/预加载数据）之前：
+ * DeepSeek 自动前缀缓存按请求前缀命中，动态内容放前面前缀每次都失效。
  * @param {Object|null} currentStock - 快捷引用股票（@代码，有则走 buildSystemPrompt）
  * @param {Object|null} contextData - 预加载数据（大盘指数）
  * @param {boolean} webSearchEnabled - 联网搜索是否开启
@@ -131,16 +62,14 @@ function stubOldToolResults(list, maxChars = CONTEXT_CHAR_BUDGET) {
 function buildGlobalSystemPrompt(currentStock = null, contextData = null, webSearchEnabled = true) {
   const skillsPrompt = (() => { try { return getSkillsPromptCached(webSearchEnabled); } catch { return ""; } })();
   const preloaded = contextData ? serializeContext(contextData) : "";
-  // 全局 AI 同样注入北京时间（模型需要知道"今天"才能判断新闻新旧）
-  const beijingTime = new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+  // 全局 AI 同样注入北京时间（模型需要知道"今天"才能判断新闻新旧），精确到分钟以便前缀缓存命中
+  const beijingTime = beijingTimeMinute();
 
   return `你是一个专业的 A 股 + 港股投资分析助手。你可以帮助用户：
 - 查询任意 A 股 / 港股股票的实时行情、K 线数据、资金流向
 - 搜索最新的财经新闻、公司公告、市场热点
 - 分析大盘指数走势
 - 回答投资相关的各类问题
-
-当前北京时间：${beijingTime}
 
 ## 可用工具
 你拥有以下工具可以调用：
@@ -149,12 +78,6 @@ ${skillsPrompt}
 ## 联网搜索${webSearchEnabled ? `
 联网搜索已开启，但不是每次回答都要搜索：需要政策/公告/新闻等时效信息、用户明确要求查最新、或个股异动需要外部原因时才搜索；概念解释、交易规则等通用知识直接回答。需要搜索时先拆实词关键词（如「600519 一季报」），再叠加本地工具数据，回答标注来源；搜不到就明确告知，不要编造新闻内容。` : `
 联网搜索已关闭，不要尝试调用搜索工具，直接使用本地工具与已有知识回答。`}
-
-${preloaded ? `## 系统已预加载的数据
-${preloaded}
-
-**注意**：以上大盘指数数据已随对话预加载。用户询问大盘环境、指数走势时，直接使用这些数据回答，无需重复调用工具。
-` : ""}
 
 ${MARKET_RULES.A}
 
@@ -170,7 +93,15 @@ ${MARKET_RULES.A}
 - 分析股票时调用工具获取实时数据，通用知识可直接回答
 - 港股以港元计价，分析时注意货币单位
 - 用户输入 @代码（如 @600519）时，该股票行情已注入上下文，优先直接分析
-- 用中文回复：常规问答 300 字以内；用户要求详细分析时可放宽至 600-800 字，选 2 个最相关维度深入`;
+- 用中文回复：常规问答 300 字以内；用户要求详细分析时可放宽至 600-800 字，选 2 个最相关维度深入
+
+当前北京时间：${beijingTime}
+
+${preloaded ? `## 系统已预加载的数据
+${preloaded}
+
+**注意**：以上大盘指数数据已随对话预加载。用户询问大盘环境、指数走势时，直接使用这些数据回答，无需重复调用工具。
+` : ""}`;
 }
 
 // ============ Composable ============
@@ -332,36 +263,36 @@ export function useAiAnalysis(globalMode = false) {
           const ph = messages.value[streamMsgIdx];
           if (ph) { ph.content = ""; delete ph._reasoning; }
 
-          // 依次执行工具
-          for (const tc of toolCallsArr) {
-            if (gen !== streamGeneration) return ""; // 已切股：停止执行工具
+          // 本轮所有工具调用并行执行（模型常一轮发多个互不依赖的工具调用），
+          // 结果按原顺序回填 tool 消息，与 tool_calls 一一对应
+          const { toolImpl } = activeTools();
+          const outcomes = await Promise.all(
+            toolCallsArr.map(async (tc) => {
+              const fnName = tc.function?.name || tc.function_name;
+              const toolFn = toolImpl[fnName];
+              if (!toolFn) return { tc, fnName, error: `[错误] 未知工具: ${fnName}` };
+              let args;
+              try {
+                args = typeof tc.function?.arguments === "string"
+                  ? JSON.parse(tc.function.arguments)
+                  : (tc.function?.arguments || {});
+              } catch {
+                return { tc, fnName, error: "[错误] 工具参数解析失败" };
+              }
+              try {
+                return { tc, fnName, toolResult: await toolFn(args) };
+              } catch (e) {
+                return { tc, fnName, error: `[错误] 工具执行失败: ${e?.message || e}` };
+              }
+            })
+          );
+          if (gen !== streamGeneration) return ""; // 已切股：丢弃本轮结果
 
-            const fnName = tc.function?.name || tc.function_name;
-            const toolFn = getToolImpl(fnName, { excludeSkills: webSearchEnabled.value ? [] : ["web-search"] });
-            if (!toolFn) {
-              currentMessages.push({
-                role: "tool",
-                tool_call_id: tc.id,
-                content: `[错误] 未知工具: ${fnName}`,
-              });
+          for (const { tc, fnName, toolResult, error } of outcomes) {
+            if (error) {
+              currentMessages.push({ role: "tool", tool_call_id: tc.id, content: error });
               continue;
             }
-
-            let args;
-            try {
-              args = typeof tc.function?.arguments === "string"
-                ? JSON.parse(tc.function.arguments)
-                : (tc.function?.arguments || {});
-            } catch {
-              currentMessages.push({
-                role: "tool",
-                tool_call_id: tc.id,
-                content: `[错误] 工具参数解析失败`,
-              });
-              continue;
-            }
-
-            const toolResult = await toolFn(args);
 
             // render_stock_picks：拦截卡片数据（带 PICKS_MARKER 前缀），
             // 长 JSON 不进模型上下文，只回传确认；卡片附到最终 assistant 消息渲染

@@ -80,7 +80,7 @@ export default {
   toolImpl: {
     async get_hot_list() {
       try {
-        return JSON.stringify(await invoke("get_hot_list", { apiKey: getFuyaoKey() }), null, 2);
+        return JSON.stringify(await invoke("get_hot_list", { apiKey: getFuyaoKey() }));
       } catch (e) {
         return `[错误] 获取热榜失败: ${e}`;
       }
@@ -91,7 +91,7 @@ export default {
           period: period || "day",
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取飙升榜失败: ${e}`;
       }
@@ -102,7 +102,7 @@ export default {
           date: date || null,
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取历史热股榜失败: ${e}`;
       }
@@ -115,7 +115,7 @@ export default {
           days: days || 14,
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取热榜排名走势失败: ${e}`;
       }

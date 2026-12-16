@@ -35,7 +35,7 @@ export default {
   toolImpl: {
     async get_stock_intraday({ code }) {
       try {
-        return JSON.stringify(await invoke("get_stock_intraday", { code }), null, 2);
+        return JSON.stringify(await invoke("get_stock_intraday", { code }));
       } catch (e) {
         return `[错误] 获取分时数据失败: ${e}`;
       }

@@ -130,7 +130,7 @@ export default {
           report: report || null,
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取财务指标失败: ${e}`;
       }
@@ -144,7 +144,7 @@ export default {
           codes: list.slice(0, 50),
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取估值快照失败: ${e}`;
       }
@@ -160,7 +160,7 @@ export default {
           apiKey: getFuyaoKey(),
         });
         if (!Array.isArray(data) || data.length === 0) return "[空结果] 近期没有公告";
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取公告失败: ${e}`;
       }
@@ -173,7 +173,7 @@ export default {
           seq: String(seq),
           apiKey: getFuyaoKey(),
         });
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取公告详情失败: ${e}`;
       }
@@ -189,7 +189,7 @@ export default {
           apiKey: getFuyaoKey(),
         });
         if (!Array.isArray(data) || data.length === 0) return "[空结果] 近期没有个股资讯";
-        return JSON.stringify(data, null, 2);
+        return JSON.stringify(data);
       } catch (e) {
         return `[错误] 获取个股资讯失败: ${e}`;
       }

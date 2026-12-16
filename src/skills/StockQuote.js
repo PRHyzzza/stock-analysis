@@ -51,7 +51,7 @@ export default {
   toolImpl: {
     async get_stock_quote({ code }) {
       try {
-        return JSON.stringify(await invoke("get_stock_quote", { code }), null, 2);
+        return JSON.stringify(await invoke("get_stock_quote", { code }));
       } catch (e) {
         return `[错误] 获取行情失败: ${e}`;
       }
@@ -60,11 +60,7 @@ export default {
       const list = Array.isArray(codes) ? codes.slice(0, 50) : [];
       if (list.length === 0) return "[错误] 未提供股票代码";
       try {
-        return JSON.stringify(
-          await invoke("get_stock_quotes_batch", { codes: list }),
-          null,
-          2
-        );
+        return JSON.stringify(await invoke("get_stock_quotes_batch", { codes: list }));
       } catch (e) {
         return `[错误] 批量获取行情失败: ${e}`;
       }

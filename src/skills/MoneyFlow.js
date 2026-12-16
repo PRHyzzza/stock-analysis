@@ -56,22 +56,14 @@ export default {
   toolImpl: {
     async get_stock_money_flow({ code }) {
       try {
-        return JSON.stringify(
-          await invoke("get_stock_money_flow", { code }),
-          null,
-          2
-        );
+        return JSON.stringify(await invoke("get_stock_money_flow", { code }));
       } catch (e) {
         return `[错误] 获取资金流向失败: ${e}`;
       }
     },
     async get_stock_money_flow_history({ code, limit }) {
       try {
-        return JSON.stringify(
-          await invoke("get_stock_money_flow_history", { code, limit: limit || 30 }),
-          null,
-          2
-        );
+        return JSON.stringify(await invoke("get_stock_money_flow_history", { code, limit: limit || 30 }));
       } catch (e) {
         return `[错误] 获取资金流向历史失败: ${e}`;
       }

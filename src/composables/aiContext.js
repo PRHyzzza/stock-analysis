@@ -28,6 +28,20 @@ export const MARKET_RULES = {
 - **关键资金指标**：北向资金（沪深港通）是 A 股重要的外资风向标（当前无北向实时数据源，勿给出具体数值）`,
 };
 
+/**
+ * 北京时间（精确到分钟）。不精确到秒：DeepSeek 自动前缀缓存按请求前缀命中，
+ * 秒级时间会让每次请求的 system 前缀都失效（静态大段反复按全价计费）。
+ */
+export function beijingTimeMinute(d = new Date()) {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Shanghai",
+    year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).formatToParts(d);
+  const get = (t) => parts.find((p) => p.type === t)?.value || "";
+  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
+}
+
 /** 联网搜索策略（完整四步流程见 WebSearch skill 的《联网搜索能力》，此处只留指引指针） */
 function buildSearchPolicy(webSearchEnabled) {
   return webSearchEnabled
@@ -211,18 +225,17 @@ export function buildSystemPrompt(currentStock, contextData, webSearchEnabled = 
   // 联网搜索策略（完整流程在 WebSearch skill 内，此处为指引指针，避免重复）
   const searchPolicy = buildSearchPolicy(webSearchEnabled);
 
-  // 北京时间（始终计算，每次请求都附带最新时间）
-  const beijingTime = new Date().toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", hour12: false });
+  // 北京时间（精确到分钟，始终计算，每次请求都附带最新时间）
+  const beijingTime = beijingTimeMinute();
 
   // 判断是否为港股
   const isHK = currentStock?.market === "HK" || currentStock?.code?.length === 5;
   const currency = isHK ? "HK$" : "¥";
 
-  // 构建当前股票上下文
+  // 构建当前股票上下文（不含「## 当前上下文」标题，标题在模板末尾的静态段之后）
   let context = "";
   if (currentStock) {
     context = `
-## 当前上下文
 用户正在查看的股票：${currentStock.name}（${currentStock.code}）${isHK ? " [港股]" : ""}
 当前价格：${currency}${currentStock.price?.toFixed(2) ?? "--"}
 涨跌幅：${currentStock.changePct != null
