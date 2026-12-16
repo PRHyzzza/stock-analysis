@@ -8,6 +8,7 @@ import AiModelControls from "./ai/AiModelControls.vue";
 import { calcChipDistribution, chipOptionsFromQuote } from "../composables/useChipDistribution";
 import { calcMACD, calcKDJ, calcRSI, calcWR, calcMATrend, getCrossSignal } from "../composables/useTechIndicators";
 import { ichimoku, ichimokuBias, cloudPositionLabel } from "../utils/ichimoku.js";
+import { loadStockIntel } from "../composables/stockIntel.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -91,6 +92,8 @@ async function handleSend() {
       chipData,
       // 预计算技术指标：系统算好最新值/信号注入上下文，避免模型手算 EMA 递归出错
       indicators: calcIndicators(props.klineData),
+      // 同花顺情报（估值/财务/所属板块/当日异动）：失败字段为 null，不阻塞发送
+      ...((await loadStockIntel(props.selectedStock)) || {}),
     };
     await sendMessage(text, props.selectedStock, contextData);
   } catch (e) {

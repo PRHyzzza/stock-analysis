@@ -228,6 +228,7 @@ export function evaluateScreenerFilters(bars, res, context = {}) {
   const lastDate = last >= 0 ? barDate(src[last]) : "";
   const j = resolveIndexIndex(idx, lastDate);
   const lookback = SCREENER_FILTER_RULES.relativeLookback;
+  const indexLabel = context.indexLabel || "上证指数";
   let relativePass = true;
   let relativeAvailable = false;
   let relativeValue = null;
@@ -248,7 +249,7 @@ export function evaluateScreenerFilters(bars, res, context = {}) {
     pass: relativePass,
     available: relativeAvailable,
     reason: relativeAvailable
-      ? `20 日超额 ${(relativeValue * 100).toFixed(1)}%（需 >0）`
+      ? `20 日超额（相对${indexLabel}）${(relativeValue * 100).toFixed(1)}%（需 >0）`
       : "",
     value: relativeValue,
     threshold: 0,

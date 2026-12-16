@@ -78,6 +78,13 @@ const TOOL_RESULT_MAX_CHARS = {
   web_fetch: 8000,
   stock_screener: 8000,
   get_stock_financial: 4000,
+  get_dragon_tiger_list: 6000,
+  get_financial_indicators: 4000,
+  get_stock_notices: 4000,
+  get_stock_news: 5000,
+  get_notice_detail: 5000,
+  get_skyrocket_list: 6000,
+  get_hot_history: 4000,
 };
 const DEFAULT_TOOL_MAX_CHARS = 6000;
 const OMIT_MARK = "\n…（内容过长，已省略；如需完整数据请缩小范围后重查）";

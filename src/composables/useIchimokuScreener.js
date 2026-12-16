@@ -49,6 +49,84 @@ const DB_CONCURRENCY = 8;
  */
 const NAME_ENRICH_MAX = 1200;
 
+/** 行业映射本地缓存（7 天）：代码 → { thscode, name }；行业归属变动很慢，避免每次扫描都批量反查 */
+const SECTOR_CACHE_KEY = "stock-analysis-sector-map-v1";
+const SECTOR_CACHE_TTL = 7 * 24 * 3600 * 1000;
+/** 行业指数日 K 内存缓存（同一次会话内复用；按 thscode） */
+const sectorIndexBarsCache = new Map();
+
+function readSectorCache() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(SECTOR_CACHE_KEY) || "null");
+    if (raw && raw.map && Date.now() - Number(raw.at || 0) < SECTOR_CACHE_TTL) return raw;
+  } catch { /* ignore */ }
+  return { at: Date.now(), map: {} };
+}
+
+function writeSectorCache(map) {
+  try {
+    localStorage.setItem(SECTOR_CACHE_KEY, JSON.stringify({ at: Date.now(), map }));
+  } catch { /* ignore quota */ }
+}
+
+/**
+ * 取候选股所属行业指数及日 K 上下文（同花顺；无 Key/失败返回空 Map，由调用方回退上证）
+ * - 映射：`get_stock_sectors(kind=industry)` 按 100 只分批，结果本地缓存
+ * - 指数日 K：每只行业指数只拉一次（并发 4），失败跳过该行业 → 该股回退上证
+ */
+async function loadSectorData(codes) {
+  const empty = { stockSector: new Map(), contexts: new Map() };
+  const apiKey = getFuyaoKey();
+  if (!apiKey) return empty;
+  const aCodes = [...new Set(codes.filter((c) => isACode(c) && !isHKCode(c)))];
+  if (!aCodes.length) return empty;
+
+  const cache = readSectorCache();
+  const missing = aCodes.filter((c) => !(c in cache.map));
+  if (missing.length) {
+    try {
+      const res = await invoke("get_stock_sectors", { codes: missing, kind: "industry", apiKey });
+      for (const item of Array.isArray(res) ? res : []) {
+        const sectors = Array.isArray(item?.sectors) ? item.sectors : [];
+        const ind = sectors.find((s) => s.kind === "industry") || sectors[0];
+        cache.map[item.code] = ind ? { thscode: ind.thscode, name: ind.name } : null;
+      }
+      writeSectorCache(cache.map);
+    } catch {
+      // 行业映射失败不阻断扫描：所有股票回退上证口径
+      return empty;
+    }
+  }
+
+  const stockSector = new Map();
+  for (const code of aCodes) {
+    const s = cache.map[code];
+    if (s?.thscode) stockSector.set(code, s);
+  }
+  const unique = new Set([...stockSector.values()].map((s) => s.thscode));
+  if (!unique.size) return { stockSector, contexts: new Map() };
+
+  const contexts = new Map();
+  await mapLimit([...unique], 4, async (thscode) => {
+    let bars = sectorIndexBarsCache.get(thscode);
+    if (!bars) {
+      try {
+        const got = await invoke("get_ths_index_kline", {
+          thscode,
+          limit: DB_KLINE_LIMIT,
+          apiKey,
+        });
+        bars = Array.isArray(got) && got.length ? got : null;
+        if (bars) sectorIndexBarsCache.set(thscode, bars);
+      } catch {
+        bars = null;
+      }
+    }
+    if (bars?.length) contexts.set(thscode, buildIndexContext(bars));
+  });
+  return { stockSector, contexts };
+}
+
 /** 裸码守卫：只接受 6 位 A 股 / 5 位港股，排除库内带 sh/hk 前缀的指数代码 */
 function isScanCode(code) {
   const c = String(code ?? "").trim();
@@ -167,7 +245,7 @@ export function useIchimokuScreener() {
    * 把一只票的日 K 收敛成结果行。
    * 数据不足 / 无法判定时返回 `{ skipped: { code, reason, bars } }`。
    */
-  function buildRow(code, bars, quote, nameHint = "", indexContext = null) {
+  function buildRow(code, bars, quote, nameHint = "", indexContext = null, indexLabel = "") {
     if (!Array.isArray(bars) || bars.length < ICHIMOKU_MIN_BARS) {
       return {
         skipped: {
@@ -192,6 +270,7 @@ export function useIchimokuScreener() {
     const bias = ichimokuBias(res);
     const qualityContext = { amountMultiplier: isHKCode(code) ? null : 100 };
     if (indexContext) qualityContext.index = indexContext;
+    if (indexLabel) qualityContext.indexLabel = indexLabel;
     const quality = evaluateScreenerFilters(bars, res, qualityContext);
     const lastBar = bars[bars.length - 1];
     const firstBar = bars[0];
@@ -323,6 +402,9 @@ export function useIchimokuScreener() {
         nameHints[code] = info?.name || options.nameMap?.[code] || "";
       }
 
+      progress.value = { done: 0, total: uniq.length, phase: "读取行业指数" };
+      const sectorData = await loadSectorData(uniq);
+      if (my !== scanSeq) return;
       progress.value = { done: 0, total: uniq.length, phase: "计算三役" };
       if (!uniq.length) {
         finalize(rows, skips, fails, startedAt, "db");
@@ -353,7 +435,17 @@ export function useIchimokuScreener() {
           return;
         }
         if (my !== scanSeq) return;
-        const built = buildRow(code, bars, null, nameHints[code] || "", indexContext);
+        // 相对强度优先对比所属行业指数；行业指数取不到时回退上证
+        const sec = sectorData.stockSector.get(code);
+        const secCtx = sec ? sectorData.contexts.get(sec.thscode) : null;
+        const built = buildRow(
+          code,
+          bars,
+          null,
+          nameHints[code] || "",
+          secCtx || indexContext,
+          secCtx ? sec.name : "上证指数"
+        );
         if (built.skipped) skips.push(built.skipped);
         else rows.push(built);
         done += 1;
@@ -423,6 +515,10 @@ export function useIchimokuScreener() {
       const indexBars = await fetchIndexBars();
       if (my !== scanSeq) return;
       const indexContext = buildIndexContext(indexBars);
+      progress.value = { done: 0, total: list.length, phase: "读取行业指数" };
+      const sectorData = await loadSectorData(list.map((s) => s.code));
+      if (my !== scanSeq) return;
+      progress.value = { done: 0, total: list.length, phase: "读取自选日K" };
 
       await mapLimit(list, REMOTE_CONCURRENCY, async (item) => {
         if (my !== scanSeq) return null;
@@ -456,7 +552,16 @@ export function useIchimokuScreener() {
           }
         }
 
-        const built = buildRow(code, bars, null, name, indexContext);
+        const sec = sectorData.stockSector.get(code);
+        const secCtx = sec ? sectorData.contexts.get(sec.thscode) : null;
+        const built = buildRow(
+          code,
+          bars,
+          null,
+          name,
+          secCtx || indexContext,
+          secCtx ? sec.name : "上证指数"
+        );
         if (built.skipped) skips.push(built.skipped);
         else rows.push(built);
         done += 1;

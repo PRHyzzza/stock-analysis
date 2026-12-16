@@ -1,5 +1,6 @@
 /// 东方财富数据源
 use crate::types::{MoneyFlow, MoneyFlowHistoryItem};
+use std::collections::HashMap;
 
 /// 从东方财富 JSONP 响应中解析 klines 数组
 fn parse_fflow_jsonp(text: &str) -> Result<(String, serde_json::Value), String> {
@@ -196,4 +197,126 @@ pub async fn fetch_money_flow_history(
         });
     }
     Ok(items)
+}
+
+// ── 板块资金流（行业/概念，按名称匹配到同花顺板块） ──
+
+/// 板块主力净流入（元）
+#[derive(Debug, Clone)]
+pub struct SectorFundFlow {
+    pub name: String,
+    pub main_net_inflow: f64,
+}
+
+/// 板块名称归一化：去掉空白、统一全角括号（跨数据源按名称匹配用）
+pub fn sector_name_key(name: &str) -> String {
+    name.chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '（' => '(',
+            '）' => ')',
+            other => other,
+        })
+        .collect()
+}
+
+fn em_num(v: &serde_json::Value) -> Option<f64> {
+    match v {
+        serde_json::Value::Number(n) => n.as_f64(),
+        serde_json::Value::String(s) => s.trim().parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+/// 解析东财 clist 板块列表一页：返回 (条目, total)
+fn parse_sector_fund_page(body: &serde_json::Value) -> (Vec<SectorFundFlow>, u64) {
+    let total = body
+        .pointer("/data/total")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0);
+    let items = body
+        .pointer("/data/diff")
+        .and_then(|d| d.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|it| {
+                    let name = it["f14"].as_str()?.trim();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let inflow = em_num(&it["f62"])?;
+                    Some(SectorFundFlow {
+                        name: name.to_string(),
+                        main_net_inflow: inflow,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    (items, total)
+}
+
+/// 获取东财行业/概念板块主力净流入（按归一化名称索引）
+/// 同花顺官方指数资金流不对外，仅作为板块页补充字段；失败由调用方降级为 None。
+pub async fn fetch_sector_fund_flow(
+    kind: &str,
+) -> Result<HashMap<String, SectorFundFlow>, String> {
+    let fs = match kind {
+        "industry" => "m:90+t:2+f:!50",
+        "cn_concept" => "m:90+t:3+f:!50",
+        _ => return Ok(HashMap::new()),
+    };
+    let client = super::build_http_client()?;
+    let mut map = HashMap::new();
+    let mut page = 1u32;
+    loop {
+        let url = format!(
+            "https://push2delay.eastmoney.com/api/qt/clist/get?pn={}&pz=100&po=1&np=1&ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&invt=2&fid=f62&fs={}&fields=f12,f14,f62",
+            page, fs
+        );
+        let resp = client
+            .get(&url)
+            .header("Referer", "https://data.eastmoney.com/bkzj/hy.html")
+            .header("Accept", "*/*")
+            .send()
+            .await
+            .map_err(|e| format!("请求东方财富板块资金失败: {}", e))?;
+        let body = super::read_json(resp, "东方财富板块资金").await?;
+        let (items, total) = parse_sector_fund_page(&body);
+        if items.is_empty() {
+            break;
+        }
+        for it in items {
+            map.entry(sector_name_key(&it.name)).or_insert(it);
+        }
+        let fetched = (page as u64) * 100;
+        if total == 0 || fetched >= total || page >= 20 {
+            break;
+        }
+        page += 1;
+    }
+    Ok(map)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn 解析板块资金页与名称归一() {
+        let body = json!({"data": {"total": 495, "diff": [
+            {"f12": "BK0475", "f14": "银行", "f62": 123456789.0},
+            {"f12": "BK0476", "f14": "证券", "f62": "-"},
+            {"f12": "BK0477", "f14": " 白酒 ", "f62": "-9876543.5"}
+        ]}});
+        let (items, total) = parse_sector_fund_page(&body);
+        assert_eq!(total, 495);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].name, "银行");
+        assert_eq!(items[0].main_net_inflow, 123456789.0);
+        assert_eq!(items[1].name, "白酒");
+        assert!((items[1].main_net_inflow + 9876543.5).abs() < 1e-6);
+        assert_eq!(sector_name_key(" 银行（A股） "), "银行(A股)");
+    }
 }

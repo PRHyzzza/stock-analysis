@@ -1,7 +1,8 @@
 <script setup>
 import HotList from "./HotList.vue";
 import SearchDropdown from "./SearchDropdown.vue";
-import { ref } from "vue";
+import { ref, onMounted } from "vue";
+import { useAbnormalMonitor } from "../composables/useAbnormalMonitor.js";
 import { useStockSearch } from "../composables/useStockSearch.js";
 import { isHKCode } from "../utils/market.js";
 import { trendClass, fmtNum, fmtPctOrDash } from "../utils/format.js";
@@ -57,6 +58,10 @@ function removeStock(code) {
 // 供父组件（全局快捷键 Ctrl+K）聚焦搜索框
 const searchDropdownRef = ref(null);
 defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
+
+/** 同花顺异动监控（自选股行内风险徽标） */
+const { abnormalMap, ensureAbnormalMonitor } = useAbnormalMonitor();
+onMounted(() => { ensureAbnormalMonitor(); });
 </script>
 
 <template>
@@ -117,6 +122,11 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
               <span class="item-name">{{ stock.name }}</span>
               <span class="item-code">{{ stock.code }}</span>
               <span v-if="isHKCode(stock.code)" class="market-badge-sm market-hk">HK</span>
+              <span
+                v-if="abnormalMap.get(stock.code)"
+                class="abnormal-mini"
+                :title="abnormalMap.get(stock.code).label"
+              >{{ abnormalMap.get(stock.code).label }}</span>
             </div>
             <div class="item-right">
               <span class="item-price" :class="trendClass(stock.change)">
@@ -364,6 +374,20 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
   font-size: 11px;
   color: var(--text-muted);
   font-weight: 500;
+  flex-shrink: 0;
+}
+
+.abnormal-mini {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+  max-width: 76px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   flex-shrink: 0;
 }
 

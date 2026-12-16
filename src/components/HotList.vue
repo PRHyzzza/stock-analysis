@@ -21,6 +21,69 @@ const error = ref("");
 const selectedCode = ref("");
 const selectedTag = ref("");
 
+/** 榜单模式：热榜（综合热度）/ 飙升榜（热度蹿升） */
+const mode = ref("hot");
+const MODES = [
+  { key: "hot", label: "热榜" },
+  { key: "sky", label: "飙升" },
+];
+let loadSeq = 0;
+
+/** 热度排名走势（按需展开，会话内缓存） */
+const trendOpen = ref("");
+const trendLoading = ref("");
+const trendData = ref({});
+
+function switchMode(key) {
+  if (mode.value === key) return;
+  mode.value = key;
+  selectedTag.value = "";
+  trendOpen.value = "";
+  loadHotList();
+}
+
+function sparkPoints(points) {
+  const ranks = points.map((p) => p.rank);
+  const min = Math.min(...ranks);
+  const max = Math.max(...ranks);
+  const span = max - min || 1;
+  return points
+    .map((p, i) => {
+      const x = points.length === 1 ? 90 : 2 + (i * 176) / (points.length - 1);
+      const y = 4 + ((p.rank - min) / span) * 26;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    })
+    .join(" ");
+}
+
+function trendSummary(points) {
+  const first = points[0];
+  const last = points[points.length - 1];
+  return `第 ${first.rank} 名 → 第 ${last.rank} 名（${points.length} 个交易日）`;
+}
+
+async function toggleTrend(item) {
+  if (trendOpen.value === item.code) {
+    trendOpen.value = "";
+    return;
+  }
+  trendOpen.value = item.code;
+  if (trendData.value[item.code]) return;
+  trendLoading.value = item.code;
+  try {
+    const pts = await invoke("get_hot_rank_trend", {
+      code: item.code,
+      days: 14,
+      apiKey: getFuyaoKey(),
+    });
+    trendData.value = { ...trendData.value, [item.code]: Array.isArray(pts) ? pts : [] };
+  } catch {
+    trendData.value = { ...trendData.value, [item.code]: [] };
+  } finally {
+    if (trendLoading.value === item.code) trendLoading.value = "";
+  }
+}
+
 // 按标签筛选后的列表
 const filteredHotList = computed(() => {
   if (!selectedTag.value) return hotList.value;
@@ -34,16 +97,22 @@ function selectTag(tag) {
 }
 
 async function loadHotList() {
+  const seq = ++loadSeq;
   loading.value = true;
   error.value = "";
   try {
-    const data = await invoke("get_hot_list", { apiKey: getFuyaoKey() });
+    const apiKey = getFuyaoKey();
+    const data = mode.value === "sky"
+      ? await invoke("get_skyrocket_list", { apiKey })
+      : await invoke("get_hot_list", { apiKey });
+    if (seq !== loadSeq) return;
     hotList.value = data.stock_list || [];
   } catch (e) {
+    if (seq !== loadSeq) return;
     error.value = String(e);
     console.error("获取热榜数据失败:", e);
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -120,7 +189,15 @@ onUnmounted(() => {
 <template>
   <div class="hotlist-section">
     <div class="list-header">
-      <span class="list-title">热榜</span>
+      <div class="hot-mode-tabs">
+        <button
+          v-for="m in MODES"
+          :key="m.key"
+          class="hot-mode-tab"
+          :class="{ active: mode === m.key }"
+          @click="switchMode(m.key)"
+        >{{ m.label }}</button>
+      </div>
       <span v-if="selectedTag" class="tag-filter-indicator" role="button" tabindex="0" @click="selectTag(selectedTag)" @keydown.enter="selectTag(selectedTag)">「{{ selectedTag }}」✕</span>
       <button class="hot-refresh-btn" :class="{ loading }" @click="loadHotList" :disabled="loading">
         <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
@@ -143,36 +220,66 @@ onUnmounted(() => {
       </div>
 
       <template v-else>
-        <div v-for="item in filteredHotList" :key="item.code" class="stock-item" :class="{
-          active: selectedCode === item.code,
-          'in-watchlist': isInWatchlist(item.code),
-        }" role="button" tabindex="0" @click="selectStock(item)" @keydown.enter="selectStock(item)">
-          <div class="hot-rank-col">
-            <span class="hot-rank-num" :class="{ 'rank-top': item.order <= 3 }">{{ item.order }}</span>
-          </div>
-          <div class="item-left">
-            <div class="hot-name-row">
-              <span class="item-name">{{ item.name }}</span>
-              <span class="item-code">{{ item.code }}</span>
-              <span class="hot-market" :class="`market-${marketLabel(item).toLowerCase()}`">{{
-                marketLabel(item) }}</span>
+        <template v-for="item in filteredHotList" :key="item.code">
+          <div class="stock-item" :class="{
+            active: selectedCode === item.code,
+            'in-watchlist': isInWatchlist(item.code),
+          }" role="button" tabindex="0" @click="selectStock(item)" @keydown.enter="selectStock(item)">
+            <div class="hot-rank-col">
+              <span class="hot-rank-num" :class="{ 'rank-top': item.order <= 3 }">{{ item.order }}</span>
             </div>
-            <div class="hot-tags" v-if="item.tags?.length">
-              <span class="hot-tag" v-for="tag in item.tags.slice(0, 2)" :key="tag" role="button" tabindex="0"
-                @click.stop="selectTag(tag)" @keydown.enter.stop="selectTag(tag)">{{ tag
-                }}</span>
-              <span v-if="item.popularity_tag" class="hot-pop-tag">{{ item.popularity_tag }}</span>
+            <div class="item-left">
+              <div class="hot-name-row">
+                <span class="item-name">{{ item.name }}</span>
+                <span class="item-code">{{ item.code }}</span>
+                <span class="hot-market" :class="`market-${marketLabel(item).toLowerCase()}`">{{
+                  marketLabel(item) }}</span>
+              </div>
+              <div class="hot-tags" v-if="item.tags?.length">
+                <span class="hot-tag" v-for="tag in item.tags.slice(0, 2)" :key="tag" role="button" tabindex="0"
+                  @click.stop="selectTag(tag)" @keydown.enter.stop="selectTag(tag)">{{ tag
+                  }}</span>
+                <span v-if="item.popularity_tag" class="hot-pop-tag">{{ item.popularity_tag }}</span>
+              </div>
+            </div>
+            <div class="item-right">
+              <span class="item-change" :class="trendClass(item.rise_and_fall)">
+                {{ fmtPctOrDash(item.rise_and_fall) }}
+              </span>
+              <span class="hot-rank-chg" :class="rankChgClass(item.hot_rank_chg)">
+                {{ rankChgText(item.hot_rank_chg) }}
+              </span>
+              <button
+                class="trend-btn"
+                :class="{ active: trendOpen === item.code }"
+                title="热度排名走势"
+                :aria-label="`${item.name} 热度排名走势`"
+                @click.stop="toggleTrend(item)"
+              >
+                <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+                  <path d="M1.5 10.5L5 6.5L7.5 8.5L12.5 3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M9.5 3H12.5V6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </button>
             </div>
           </div>
-          <div class="item-right">
-            <span class="item-change" :class="trendClass(item.rise_and_fall)">
-              {{ fmtPctOrDash(item.rise_and_fall) }}
-            </span>
-            <span class="hot-rank-chg" :class="rankChgClass(item.hot_rank_chg)">
-              {{ rankChgText(item.hot_rank_chg) }}
-            </span>
+          <div v-if="trendOpen === item.code" class="trend-panel" @click.stop>
+            <span v-if="trendLoading === item.code" class="trend-hint">加载中...</span>
+            <template v-else-if="(trendData[item.code] || []).length >= 2">
+              <svg class="trend-spark" viewBox="0 0 180 34" preserveAspectRatio="none" aria-hidden="true">
+                <polyline
+                  :points="sparkPoints(trendData[item.code])"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                  vector-effect="non-scaling-stroke"
+                />
+              </svg>
+              <span class="trend-hint">{{ trendSummary(trendData[item.code]) }}</span>
+            </template>
+            <span v-else class="trend-hint">暂无排名走势</span>
           </div>
-        </div>
+        </template>
 
         <div v-if="filteredHotList.length === 0 && !selectedTag" class="state-block">
           <span class="state-text">暂无数据</span>
@@ -235,11 +342,74 @@ onUnmounted(() => {
   }
 }
 
-.list-title {
+.hot-mode-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hot-mode-tab {
+  border: none;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: var(--radius-xs);
   font-size: 14px;
   font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.hot-mode-tab:hover {
   color: var(--text-primary);
-  letter-spacing: -0.009em;
+  background: var(--hover-bg);
+}
+
+.hot-mode-tab.active {
+  color: var(--text-primary);
+  background: var(--apricot-wash);
+}
+
+.trend-btn {
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: all var(--transition-fast);
+}
+
+.trend-btn:hover,
+.trend-btn.active {
+  color: var(--rust);
+  background: var(--apricot-wash);
+}
+
+.trend-panel {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 20px 10px 60px;
+  border-top: 1px dashed var(--border-light);
+  color: var(--rust);
+}
+
+.trend-spark {
+  width: 180px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.trend-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .hot-refresh-btn {

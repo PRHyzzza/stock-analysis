@@ -97,6 +97,17 @@ test("20 日跑输指数时相对强度否决", () => {
   assert.equal(out.checks.relative.pass, false);
 });
 
+test("相对强度原因文案带对比指数名（行业指数口径）", () => {
+  const bars = makeBars(130, { lastVolume: 2_000_000 });
+  const last = bars[bars.length - 1].close;
+  const out = evaluateScreenerFilters(
+    bars,
+    makeRes(last, last * 0.95, last * 0.92),
+    { index: buildIndexContext(makeIndex(130, 3000, 30)), indexLabel: "半导体" }
+  );
+  assert.match(out.checks.relative.reason, /相对半导体/);
+});
+
 test("指数缺失时相对强度中性放行，不静默否决", () => {
   const bars = makeBars(130, { lastVolume: 2_000_000 });
   const last = bars[bars.length - 1].close;

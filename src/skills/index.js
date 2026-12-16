@@ -14,6 +14,8 @@ import MarketOverview from "./MarketOverview.js";
 import StockSearch from "./StockSearch.js";
 import IwencaiSelect from "./IwencaiSelect.js";
 import StockPicks from "./StockPicks.js";
+import StockIntel from "./StockIntel.js";
+import Fundamentals from "./Fundamentals.js";
 
 /** 所有技能列表 */
 const SKILLS = [
@@ -27,6 +29,8 @@ const SKILLS = [
   StockSearch,
   IwencaiSelect,
   StockPicks,
+  StockIntel,
+  Fundamentals,
 ];
 
 /** 合并所有工具的 tool_definitions（发给 LLM 用） */

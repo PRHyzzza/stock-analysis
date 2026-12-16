@@ -10,6 +10,7 @@
  */
 import { computed, watch } from "vue";
 import { useMarketSentiment } from "../composables/useMarketSentiment.js";
+import { SENTIMENT_LEVELS } from "../utils/marketSentiment.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -67,40 +68,92 @@ const parts = computed(() =>
   PART_ROWS.map((p) => {
     const value = Number(info.value.parts?.[p.key]);
     const got = Number.isFinite(value) ? value : null;
-    return { ...p, got, pct: got == null ? 0 : Math.min(100, (got / p.max) * 100) };
+    const pct = got == null ? 0 : Math.min(100, (got / p.max) * 100);
+    return { ...p, got, pct: Math.round(pct) };
   })
 );
+
+/** 五档情绪刻度：分段宽度按各档上限占比，指针落在当前分数位置 */
+const levelSegments = computed(() => {
+  const score = info.value.score ?? 0;
+  let prev = 0;
+  return SENTIMENT_LEVELS.map((l) => {
+    const width = l.max - prev;
+    const seg = { label: l.label, width, active: score >= prev && score < l.max };
+    prev = l.max;
+    return seg;
+  });
+});
 
 const metrics = computed(() => {
   const s = sentiment.value || {};
   return [
-    { label: "涨停", value: s.limit_up ?? "—" },
-    { label: "跌停", value: s.limit_down ?? "—" },
-    { label: "炸板", value: s.open_count ?? "—" },
+    { label: "涨停", value: s.limit_up ?? "—", tone: "up" },
+    { label: "跌停", value: s.limit_down ?? "—", tone: "down" },
+    { label: "炸板", value: s.open_count ?? "—", tone: "warn" },
     {
       label: "封板率",
       value: info.value.sealRatePct != null ? `${info.value.sealRatePct.toFixed(0)}%` : "—",
+      tone: "",
     },
     {
       label: "炸板率",
       value: info.value.breakRatePct != null ? `${info.value.breakRatePct.toFixed(0)}%` : "—",
+      tone: "warn",
     },
-    { label: "最高连板", value: s.max_board ? `${s.max_board} 板` : "—" },
+    { label: "最高连板", value: s.max_board ? `${s.max_board} 板` : "—", tone: "rust" },
   ];
 });
 
-const boards = computed(() =>
-  (sentiment.value?.boards || []).map((b) => ({
-    label: BOARD_LABELS[b.level] || b.level,
-    count: b.count,
-    promotion: b.promotion_rate == null ? "—" : `${Math.round(b.promotion_rate * 100)}%`,
-  }))
-);
+const boards = computed(() => {
+  const list = sentiment.value?.boards || [];
+  const max = Math.max(1, ...list.map((b) => b.count || 0));
+  return list.map((b) => {
+    const pct = b.promotion_rate == null ? null : Math.round(b.promotion_rate * 100);
+    return {
+      label: BOARD_LABELS[b.level] || b.level,
+      count: b.count,
+      width: b.count > 0 ? Math.max(4, Math.round((b.count / max) * 100)) : 0,
+      pct,
+      promotion: pct == null ? "—" : `${pct}%`,
+      promoClass: pct == null ? "is-none" : pct >= 40 ? "is-high" : pct >= 20 ? "is-mid" : "is-low",
+    };
+  });
+});
 
-const themes = computed(() => sentiment.value?.themes || []);
+const themes = computed(() => {
+  const list = sentiment.value?.themes || [];
+  const max = Math.max(1, ...list.map((t) => t.count || 0));
+  return list.map((t) => ({
+    ...t,
+    width: Math.max(6, Math.round((t.count / max) * 100)),
+  }));
+});
 
 // ── 连板天梯（近 30 交易日）──────────────────────────────────
 const hasLadder = computed(() => !!ladder.value?.days?.length);
+
+/** 每日 2 板+ 家数迷你柱：柱高按家数，深色部分为次日晋级家数（最近交易日无次日结果） */
+const ladderDays = computed(() => {
+  const days = Array.isArray(ladder.value?.days) ? [...ladder.value.days] : [];
+  days.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const max = Math.max(1, ...days.map((d) => (d.stocks || []).length));
+  return days.map((d) => {
+    const stocks = Array.isArray(d.stocks) ? d.stocks : [];
+    const settled = stocks.filter((s) => s.seal_nextday != null);
+    const promoted = settled.filter((s) => s.seal_nextday === true).length;
+    const total = stocks.length;
+    return {
+      date: d.date,
+      total,
+      promoted,
+      settled: settled.length,
+      height: total > 0 ? Math.max(6, Math.round((total / max) * 100)) : 0,
+      promoPct: total > 0 ? Math.round((promoted / total) * 100) : 0,
+      title: `${d.date} · 连板 ${total} 家 · 晋级 ${promoted}/${settled.length}`,
+    };
+  });
+});
 
 const ladderRows = computed(() =>
   (ladderInfo.value.levels || [])
@@ -108,6 +161,7 @@ const ladderRows = computed(() =>
     .map((l) => ({
       ...l,
       rateText: l.ratePct == null ? "—" : `${Math.round(l.ratePct)}%`,
+      barPct: l.ratePct == null ? 0 : Math.max(0, Math.min(100, Math.round(l.ratePct))),
     }))
 );
 
@@ -187,6 +241,27 @@ watch(
                 <span class="score-label" :class="toneClass">{{ info.label }}</span>
               </div>
               <p class="score-hint">{{ info.hint }}</p>
+              <div class="level-gauge" role="img" :aria-label="`情绪刻度：${info.label} ${info.score} 分`">
+                <div class="level-bar">
+                  <div
+                    v-for="seg in levelSegments"
+                    :key="seg.label"
+                    class="level-seg"
+                    :class="{ active: seg.active }"
+                    :style="{ flex: seg.width }"
+                  />
+                  <span class="level-dot" :style="{ left: Math.min(100, Math.max(0, info.score)) + '%' }" />
+                </div>
+                <div class="level-labels">
+                  <span
+                    v-for="seg in levelSegments"
+                    :key="seg.label"
+                    class="level-label"
+                    :class="{ active: seg.active }"
+                    :style="{ flex: seg.width }"
+                  >{{ seg.label }}</span>
+                </div>
+              </div>
               <div class="score-parts">
                 <div v-for="p in parts" :key="p.key" class="part">
                   <div class="part-head">
@@ -204,21 +279,24 @@ watch(
 
             <div class="metric-grid">
               <div v-for="m in metrics" :key="m.label" class="metric">
-                <span class="metric-value">{{ m.value }}</span>
+                <span class="metric-value" :class="m.tone">{{ m.value }}</span>
                 <span class="metric-label">{{ m.label }}</span>
               </div>
             </div>
 
-            <section v-if="boards.length || hasLadder || ladderLoading || ladderError" class="sentiment-section">
+            <section v-if="boards.length || hasLadder || ladderLoading || ladderError" class="sentiment-section panel">
               <div class="section-head">
                 <span class="section-title">连板梯队</span>
                 <span v-if="boards.length" class="section-note">当日分布 · 晋级率 = 本档由低一档晋级</span>
               </div>
               <div v-if="boards.length" class="board-list">
                 <div v-for="b in boards" :key="b.label" class="board-row">
-                  <span class="board-level">{{ b.label }}</span>
+                  <span class="board-level" :class="{ 'is-top': b.label === '首板' }">{{ b.label }}</span>
+                  <div class="board-track">
+                    <div class="board-bar" :style="{ width: b.width + '%' }" />
+                  </div>
                   <span class="board-count">{{ b.count }} 家</span>
-                  <span class="board-promo">{{ b.promotion }}</span>
+                  <span class="board-promo" :class="b.promoClass">{{ b.promotion }}</span>
                 </div>
               </div>
 
@@ -228,6 +306,23 @@ watch(
                   <span v-if="hasLadder" class="section-note">
                     {{ ladderRange }} · 仅计已有次日结果 · 样本 &lt;10 仅供参考
                   </span>
+                </div>
+                <div v-if="hasLadder" class="ladder-days-wrap">
+                  <div class="ladder-days" aria-label="每日 2 板及以上家数">
+                    <div v-for="d in ladderDays" :key="d.date" class="day-col" :title="d.title">
+                      <div class="day-bar" :style="{ height: d.height + '%' }">
+                        <div
+                          v-if="d.promoPct > 0"
+                          class="day-promo"
+                          :style="{ height: d.promoPct + '%' }"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <div class="ladder-legend">
+                    <span><i class="lg-total"></i>连板家数</span>
+                    <span><i class="lg-promo"></i>次日晋级</span>
+                  </div>
                 </div>
                 <div v-if="hasLadder" class="ladder-list">
                   <div class="ladder-row ladder-row--head">
@@ -241,10 +336,20 @@ watch(
                     <span class="ladder-num">{{ r.samples }}</span>
                     <span class="ladder-num">{{ r.promoted }}</span>
                     <span
-                      class="ladder-rate"
-                      :class="{ 'is-unreliable': !r.reliable }"
+                      class="ladder-rate-cell"
                       :title="!r.reliable ? '样本不足 10，仅供参考' : ''"
-                    >{{ r.rateText }}</span>
+                    >
+                      <span class="rate-track">
+                        <span
+                          class="rate-bar"
+                          :class="{ 'is-unreliable': !r.reliable }"
+                          :style="{ width: r.barPct + '%' }"
+                        />
+                      </span>
+                      <span class="ladder-rate" :class="{ 'is-unreliable': !r.reliable }">
+                        {{ r.rateText }}
+                      </span>
+                    </span>
                   </div>
                 </div>
                 <div v-else-if="ladderLoading" class="section-empty">加载连板天梯…</div>
@@ -252,15 +357,21 @@ watch(
               </div>
             </section>
 
-            <section class="sentiment-section">
+            <section class="sentiment-section panel">
               <div class="section-head">
                 <span class="section-title">涨停题材</span>
                 <span v-if="themes.length" class="section-note">按涨停池归因计数</span>
               </div>
-              <div v-if="themes.length" class="theme-list">
-                <span v-for="t in themes" :key="t.name" class="theme-chip">
-                  {{ t.name }}<b>{{ t.count }}</b>
-                </span>
+              <div v-if="themes.length" class="theme-grid">
+                <div v-for="t in themes" :key="t.name" class="theme-row">
+                  <div class="theme-head">
+                    <span class="theme-name">{{ t.name }}</span>
+                    <span class="theme-count">{{ t.count }}</span>
+                  </div>
+                  <div class="theme-track">
+                    <div class="theme-bar" :style="{ width: t.width + '%' }" />
+                  </div>
+                </div>
               </div>
               <div v-else class="section-empty">题材归因暂未就绪</div>
             </section>
@@ -286,8 +397,8 @@ watch(
 @import "../assets/modal.css";
 
 .sentiment-container {
-  width: 660px;
-  max-height: 85vh;
+  width: 720px;
+  max-height: 88vh;
 }
 
 .sentiment-badge {
@@ -296,7 +407,6 @@ watch(
   padding: 2px 9px;
   border-radius: var(--radius-full);
   background: var(--fog);
-  color: var(--text-secondary);
 }
 
 .sentiment-badge.up {
@@ -335,13 +445,14 @@ watch(
   display: block;
   padding: 18px 22px 22px;
   overflow-y: auto;
+  background: var(--bg);
 }
 
 .score-card {
   padding: 16px 18px;
   border: 1px solid var(--border-light);
-  border-radius: var(--radius-lg);
-  background: var(--fog);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
 }
 
 .score-head {
@@ -351,11 +462,10 @@ watch(
 }
 
 .score-value {
-  font-size: 34px;
+  font-size: 38px;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.02em;
-  color: var(--text-primary);
 }
 
 .score-max {
@@ -366,7 +476,6 @@ watch(
 .score-label {
   font-size: 15px;
   font-weight: 600;
-  color: var(--text-primary);
 }
 
 .score-hint {
@@ -374,6 +483,59 @@ watch(
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-secondary);
+}
+
+.level-gauge {
+  margin-top: 14px;
+}
+
+.level-bar {
+  position: relative;
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+
+.level-seg {
+  min-width: 0;
+  border-radius: var(--radius-full);
+  background: var(--border);
+}
+
+.level-seg.active {
+  background: var(--rust);
+}
+
+.level-dot {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--ink);
+  border: 2px solid var(--white);
+  box-shadow: var(--shadow-control);
+  transform: translate(-50%, -50%);
+  transition: left var(--transition-base);
+}
+
+.level-labels {
+  display: flex;
+  gap: 3px;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.level-label {
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.level-label.active {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
 .score-parts {
@@ -435,10 +597,17 @@ watch(
 }
 
 .metric-value {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+}
+
+.metric-value.warn {
+  color: var(--warn-ink);
+}
+
+.metric-value.rust {
+  color: var(--rust);
 }
 
 .metric-label {
@@ -447,7 +616,14 @@ watch(
 }
 
 .sentiment-section {
-  margin-top: 18px;
+  margin-top: 14px;
+}
+
+.panel {
+  padding: 14px 16px;
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
 }
 
 .section-head {
@@ -475,17 +651,12 @@ watch(
   padding: 10px 0;
 }
 
-.board-list {
-  border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-}
-
 .board-row {
   display: grid;
-  grid-template-columns: 72px 1fr 64px;
+  grid-template-columns: 44px 1fr 52px 44px;
   align-items: center;
-  padding: 8px 14px;
+  gap: 10px;
+  padding: 7px 0;
   font-size: 12px;
   border-top: 1px solid var(--border-light);
 }
@@ -495,17 +666,49 @@ watch(
 
 .board-level {
   color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.board-level.is-top {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.board-track {
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.board-bar {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--rust);
+  transition: width var(--transition-base);
 }
 
 .board-count {
+  text-align: right;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .board-promo {
   text-align: right;
-  color: var(--text-muted);
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+.board-promo.is-high {
+  color: var(--rust);
+}
+.board-promo.is-mid {
+  color: var(--text-secondary);
+}
+.board-promo.is-low,
+.board-promo.is-none {
+  color: var(--text-muted);
 }
 
 .ladder-block {
@@ -513,7 +716,78 @@ watch(
 }
 
 .ladder-head {
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+}
+
+.ladder-days-wrap {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ladder-days {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 46px;
+  min-width: 0;
+}
+
+.day-col {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.day-bar {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+  background: var(--apricot-deep);
+  transition: height var(--transition-base);
+}
+
+.day-promo {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: var(--rust);
+}
+
+.ladder-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ladder-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.ladder-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.lg-total {
+  background: var(--apricot-deep);
+}
+
+.lg-promo {
+  background: var(--rust);
 }
 
 .ladder-title {
@@ -524,15 +798,16 @@ watch(
 
 .ladder-list {
   border: 1px solid var(--border-light);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
 .ladder-row {
   display: grid;
-  grid-template-columns: 72px 1fr 1fr 64px;
+  grid-template-columns: 44px 1fr 1fr 116px;
   align-items: center;
-  padding: 7px 14px;
+  gap: 8px;
+  padding: 7px 10px;
   font-size: 12px;
   border-top: 1px solid var(--border-light);
 }
@@ -551,37 +826,93 @@ watch(
   font-variant-numeric: tabular-nums;
 }
 
+.ladder-rate-cell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.rate-track {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.rate-bar {
+  display: block;
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--rust);
+}
+
+.rate-bar.is-unreliable {
+  background: var(--dove);
+}
+
 .ladder-rate {
+  min-width: 34px;
   text-align: right;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .ladder-rate.is-unreliable {
   color: var(--text-muted);
 }
 
-.theme-list {
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 18px;
+}
+
+.theme-head {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.theme-chip {
-  display: inline-flex;
   align-items: baseline;
-  gap: 6px;
-  padding: 4px 10px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  background: var(--fog);
-  border-radius: var(--radius-full);
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
 }
 
-.theme-chip b {
+.theme-name {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-count {
+  flex-shrink: 0;
+  font-size: 12px;
   font-weight: 600;
   color: var(--rust);
   font-variant-numeric: tabular-nums;
+}
+
+.theme-track {
+  height: 5px;
+  border-radius: var(--radius-full);
+  background: var(--border);
+  overflow: hidden;
+}
+
+.theme-bar {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: var(--rust);
+  transition: width var(--transition-base);
+}
+
+@media (max-width: 560px) {
+  .theme-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 .missing-note {

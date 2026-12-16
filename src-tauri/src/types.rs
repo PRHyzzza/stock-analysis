@@ -302,3 +302,270 @@ pub struct MarketDumpProgress {
     pub done: u64,
     pub total: u64,
 }
+
+// ── 同花顺扩展数据（异动解读 / 龙虎榜 / 财务 / 板块 / 公告资讯 / 集合竞价 / 热榜 / 复权）──
+
+/// 个股异动解读条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AnomalyItem {
+    pub code: String,
+    pub name: String,
+    /// 异动标签（大涨 / 跌停 等）
+    pub tag: String,
+    pub keywords: Vec<String>,
+    pub content: String,
+}
+
+/// 龙虎榜个股条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DragonTigerStock {
+    pub code: String,
+    pub name: String,
+    /// 涨跌幅（百分数原值，已由上游小数比例换算）
+    pub change_pct: f64,
+    /// 净买入额（元）
+    pub net_value: f64,
+    /// 净买占比（百分数原值）
+    pub net_rate_pct: f64,
+    pub buy_value: f64,
+    pub sell_value: f64,
+    pub range_days: i64,
+    pub hot_rank: Option<i64>,
+    pub org_net_value: Option<f64>,
+    pub org_net_rate_pct: Option<f64>,
+    pub org_buy_num: Option<i64>,
+    pub org_sell_num: Option<i64>,
+    pub hot_money_net_value: Option<f64>,
+    pub concepts: Vec<String>,
+    pub limit_reason: String,
+}
+
+/// 游资席位聚合
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HotMoneySeat {
+    pub name: String,
+    pub buying: Option<f64>,
+    pub stocks: Vec<DragonTigerStock>,
+}
+
+/// 龙虎榜榜单
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DragonTigerData {
+    pub trade_date: String,
+    pub board_type: String,
+    pub stock_count: i64,
+    pub stocks: Vec<DragonTigerStock>,
+    pub hot_money: Vec<HotMoneySeat>,
+}
+
+/// 估值快照条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ValuationItem {
+    pub code: String,
+    pub name: String,
+    pub pe_ttm: Option<f64>,
+    pub pe_mrq: Option<f64>,
+    pub pb_mrq: Option<f64>,
+    pub ps_ttm: Option<f64>,
+    pub pcf_ttm: Option<f64>,
+}
+
+/// 财务指标明细
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancialIndicatorItem {
+    pub id: String,
+    pub name: String,
+    /// `%` / `次` / `倍` / 空串
+    pub unit: String,
+    pub value: Option<f64>,
+}
+
+/// 财务能力分组
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancialAbility {
+    pub ability: String,
+    pub label: String,
+    pub indicators: Vec<FinancialIndicatorItem>,
+}
+
+/// 财务指标（报告期 + 五类能力）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct FinancialIndicators {
+    pub code: String,
+    pub report: String,
+    pub abilities: Vec<FinancialAbility>,
+}
+
+/// 同花顺板块（行业/概念/地域/特色）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SectorItem {
+    pub thscode: String,
+    pub name: String,
+    /// industry / cn_concept / region / tszs
+    pub kind: String,
+}
+
+/// 个股所属板块分组
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct StockSectors {
+    pub code: String,
+    pub sectors: Vec<SectorItem>,
+}
+
+/// 板块行情条目（同花顺指数目录 + 行情快照；快照缺失时价格字段为 0）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SectorBoardItem {
+    pub thscode: String,
+    pub name: String,
+    /// industry / cn_concept / region / tszs
+    pub kind: String,
+    pub last_price: f64,
+    pub change_pct: f64,
+    pub open: f64,
+    pub high: f64,
+    pub low: f64,
+    pub prev_close: f64,
+    pub volume: f64,
+    /// 成交额（元）
+    pub turnover: f64,
+    /// 主力净流入（元；东财行业/概念板块按名称匹配，未匹配或源不可用为 None）
+    pub main_net_inflow: Option<f64>,
+    /// 量比（当日成交量 / 近 5 日均量；盘中按已开盘时间折算）
+    pub volume_ratio: Option<f64>,
+    /// 当日涨停成分股数量（同花顺涨停池；取不到为 None）
+    pub limit_up_count: Option<u32>,
+}
+
+/// 板块成分股条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct SectorConstituent {
+    pub code: String,
+    pub name: String,
+}
+
+/// 公告列表条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NoticeItem {
+    pub seq: String,
+    pub title: String,
+    pub date: String,
+    pub url: String,
+}
+
+/// 公告解读条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NoticeSummaryItem {
+    pub title: String,
+    pub content: String,
+}
+
+/// 公告详情与解读
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NoticeDetail {
+    pub seq: String,
+    pub title: String,
+    pub report_period: Option<String>,
+    pub summary: Vec<NoticeSummaryItem>,
+}
+
+/// 个股资讯条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct NewsItem {
+    pub title: String,
+    pub source: String,
+    pub summary: String,
+    /// `YYYY-MM-DD HH:mm`（东八区）
+    pub time: String,
+    pub url: String,
+}
+
+/// 集合竞价快照条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AuctionItem {
+    pub code: String,
+    pub name: String,
+    pub auction_price: f64,
+    /// 竞价涨跌幅（百分数原值）
+    pub auction_pct: f64,
+    pub auction_volume: f64,
+    pub auction_amount: f64,
+    pub auction_unmatched: Option<f64>,
+    pub auction_turnover_pct: Option<f64>,
+    pub auction_yesterday_ratio_pct: Option<f64>,
+    pub auction_volume_ratio: Option<f64>,
+    pub pre_close_price: f64,
+    pub open_price: f64,
+    pub last_price: f64,
+}
+
+/// 集合竞价机会条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AuctionOpportunity {
+    pub code: String,
+    pub name: String,
+    pub warn_name: String,
+    /// `YYYY-MM-DD HH:mm`（东八区）
+    pub time: String,
+    pub bid_price: Option<f64>,
+    /// 竞价涨跌幅（百分数原值）
+    pub bid_change_pct: Option<f64>,
+    pub bid_amount: Option<f64>,
+    pub grade: String,
+}
+
+/// 严重异动 / 重点监控记录
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct AbnormalMonitorItem {
+    pub code: String,
+    pub name: String,
+    pub label: String,
+    pub start_date: String,
+    pub end_date: String,
+}
+
+/// 热股排名走势点位（rank 越小越靠前）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HotRankPoint {
+    pub date: String,
+    pub rank: i64,
+}
+
+/// 历史热股榜条目
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct HotRankItem {
+    pub code: String,
+    pub name: String,
+    pub rank: i64,
+}
+
+/// 分红送转事件（用于 K 线除权标记）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DividendEvent {
+    pub date: String,
+    pub dividend_per_share: f64,
+    pub bonus_per_share: f64,
+    pub allotment_ratio: f64,
+    pub allotment_price: f64,
+}

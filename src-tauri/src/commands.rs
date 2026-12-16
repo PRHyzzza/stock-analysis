@@ -7,9 +7,12 @@ use crate::api::{
 };
 use crate::db;
 use crate::types::{
-    AlertEventInput, CompareSeries, DateClose, DbStats, HotListData, IntradayData, KlineCodeInfo,
-    KlineItem, LimitUpLadder, MarketDumpProgress, MarketDumpSummary, MarketIndex, MarketSentiment,
-    MoneyFlow, MoneyFlowHistoryItem, SearchResult, StockQuote, UpdateInfo,
+    AbnormalMonitorItem, AlertEventInput, AnomalyItem, AuctionItem, AuctionOpportunity,
+    CompareSeries, DateClose, DbStats, DividendEvent, DragonTigerData, FinancialIndicators,
+    HotListData, HotRankItem, HotRankPoint, IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder,
+    MarketDumpProgress, MarketDumpSummary, MarketIndex, MarketSentiment, MoneyFlow,
+    MoneyFlowHistoryItem, NewsItem, NoticeDetail, NoticeItem, SearchResult, SectorBoardItem,
+    SectorConstituent, StockQuote, StockSectors, UpdateInfo, ValuationItem,
 };
 use std::fs;
 use tauri::{Emitter, Manager};
@@ -617,6 +620,204 @@ fn emit_dump_progress(handle: &tauri::AppHandle, phase: &str, done: u64, total: 
             total,
         },
     );
+}
+
+// ──────────────────────────────────────────
+// 同花顺扩展数据（Key 必填，无 Key 抛 [NO_API_KEY] 由前端/工具如实报错）
+// ──────────────────────────────────────────
+
+/// 取必填的同花顺 Key（与 fuyao_key 分工：可选降级用 fuyao_key，扩展数据无 Key 直接报错）
+fn require_fuyao_key<'a>(api_key: &'a Option<String>, what: &str) -> Result<&'a str, String> {
+    fuyao_key(api_key)
+        .ok_or_else(|| format!("[NO_API_KEY] 未配置同花顺 API Key，{}不可用", what))
+}
+
+/// 当日个股异动解读（codes 为空取当日全部；否则按股票批量查，≤50 只）
+#[tauri::command]
+pub async fn get_anomaly_analysis(
+    codes: Option<Vec<String>>,
+    api_key: Option<String>,
+) -> Result<Vec<AnomalyItem>, String> {
+    let key = require_fuyao_key(&api_key, "异动解读")?;
+    fuyao::fetch_anomaly_analysis(codes.as_deref().unwrap_or(&[]), key).await
+}
+
+/// 龙虎榜榜单（board_type: all / org / hot_money；date 缺省取最近交易日）
+#[tauri::command]
+pub async fn get_dragon_tiger_list(
+    date: Option<String>,
+    board_type: Option<String>,
+    api_key: Option<String>,
+) -> Result<DragonTigerData, String> {
+    let key = require_fuyao_key(&api_key, "龙虎榜")?;
+    fuyao::fetch_dragon_tiger(date.as_deref(), board_type.as_deref(), key).await
+}
+
+/// 批量估值快照（PE TTM/MRQ、PB、PS、PCF）
+#[tauri::command]
+pub async fn get_stock_valuations(
+    codes: Vec<String>,
+    api_key: Option<String>,
+) -> Result<Vec<ValuationItem>, String> {
+    let key = require_fuyao_key(&api_key, "估值快照")?;
+    fuyao::fetch_valuations(&codes, key).await
+}
+
+/// 财务指标（成长/盈利/偿债/营运/现金流；report 缺省取最近披露期）
+#[tauri::command]
+pub async fn get_financial_indicators(
+    code: String,
+    report: Option<String>,
+    api_key: Option<String>,
+) -> Result<FinancialIndicators, String> {
+    let key = require_fuyao_key(&api_key, "财务指标")?;
+    fuyao::fetch_financial_indicators(&code, report.as_deref(), key).await
+}
+
+/// 个股反查所属行业/概念/地域/特色板块
+#[tauri::command]
+pub async fn get_stock_sectors(
+    codes: Vec<String>,
+    kind: Option<String>,
+    api_key: Option<String>,
+) -> Result<Vec<StockSectors>, String> {
+    let key = require_fuyao_key(&api_key, "所属板块")?;
+    fuyao::fetch_stock_sectors(&codes, kind.as_deref(), key).await
+}
+
+/// 同花顺板块/指数日 K（用于相对强度）
+#[tauri::command]
+pub async fn get_ths_index_kline(
+    thscode: String,
+    limit: Option<u32>,
+    api_key: Option<String>,
+) -> Result<Vec<KlineItem>, String> {
+    let key = require_fuyao_key(&api_key, "板块指数K线")?;
+    fuyao::fetch_index_kline(&thscode, limit.unwrap_or(140), key).await
+}
+
+/// 板块行情列表（目录 + 最新快照；kind 缺省 industry）
+#[tauri::command]
+pub async fn get_sector_board(
+    kind: Option<String>,
+    api_key: Option<String>,
+) -> Result<Vec<SectorBoardItem>, String> {
+    let key = require_fuyao_key(&api_key, "板块行情")?;
+    fuyao::fetch_sector_board(kind.as_deref(), key).await
+}
+
+/// 板块成分股
+#[tauri::command]
+pub async fn get_sector_constituents(
+    thscode: String,
+    api_key: Option<String>,
+) -> Result<Vec<SectorConstituent>, String> {
+    let key = require_fuyao_key(&api_key, "板块成分股")?;
+    fuyao::fetch_sector_constituents(&thscode, key).await
+}
+
+/// 个股公告列表
+#[tauri::command]
+pub async fn get_stock_notices(
+    code: String,
+    limit: Option<u32>,
+    api_key: Option<String>,
+) -> Result<Vec<NoticeItem>, String> {
+    let key = require_fuyao_key(&api_key, "公告")?;
+    fuyao::fetch_stock_notices(&code, limit.unwrap_or(10), key).await
+}
+
+/// 公告详情与结构化解读
+#[tauri::command]
+pub async fn get_notice_detail(
+    seq: String,
+    api_key: Option<String>,
+) -> Result<NoticeDetail, String> {
+    let key = require_fuyao_key(&api_key, "公告详情")?;
+    fuyao::fetch_notice_detail(&seq, key).await
+}
+
+/// 个股分时资讯
+#[tauri::command]
+pub async fn get_stock_news(
+    code: String,
+    limit: Option<u32>,
+    api_key: Option<String>,
+) -> Result<Vec<NewsItem>, String> {
+    let key = require_fuyao_key(&api_key, "个股资讯")?;
+    fuyao::fetch_stock_news(&code, limit.unwrap_or(10), key).await
+}
+
+/// A 股集合竞价快照（stage: live / final）
+#[tauri::command]
+pub async fn get_auction_snapshot(
+    codes: Vec<String>,
+    stage: Option<String>,
+    api_key: Option<String>,
+) -> Result<Vec<AuctionItem>, String> {
+    let key = require_fuyao_key(&api_key, "集合竞价快照")?;
+    fuyao::fetch_auction_snapshot(&codes, stage.as_deref(), key).await
+}
+
+/// 集合竞价机会筛选
+#[tauri::command]
+pub async fn get_auction_opportunities(
+    date: Option<String>,
+    limit: Option<u32>,
+    api_key: Option<String>,
+) -> Result<Vec<AuctionOpportunity>, String> {
+    let key = require_fuyao_key(&api_key, "集合竞价机会")?;
+    fuyao::fetch_auction_opportunities(date.as_deref(), limit.unwrap_or(20), key).await
+}
+
+/// 当前严重异动 / 重点监控记录
+#[tauri::command]
+pub async fn get_abnormal_monitor(
+    api_key: Option<String>,
+) -> Result<Vec<AbnormalMonitorItem>, String> {
+    let key = require_fuyao_key(&api_key, "异动监控")?;
+    fuyao::fetch_abnormal_monitor(key).await
+}
+
+/// 热榜飙升榜（period: day / hour）
+#[tauri::command]
+pub async fn get_skyrocket_list(
+    period: Option<String>,
+    api_key: Option<String>,
+) -> Result<HotListData, String> {
+    let key = require_fuyao_key(&api_key, "飙升榜")?;
+    fuyao::fetch_skyrocket_list(key, 50, period.as_deref()).await
+}
+
+/// 历史热股榜（date 缺省取昨日）
+#[tauri::command]
+pub async fn get_hot_history(
+    date: Option<String>,
+    api_key: Option<String>,
+) -> Result<Vec<HotRankItem>, String> {
+    let key = require_fuyao_key(&api_key, "历史热股榜")?;
+    fuyao::fetch_hot_history(date.as_deref(), key).await
+}
+
+/// 个股热榜排名走势（最近 days 个自然日）
+#[tauri::command]
+pub async fn get_hot_rank_trend(
+    code: String,
+    days: Option<u32>,
+    api_key: Option<String>,
+) -> Result<Vec<HotRankPoint>, String> {
+    let key = require_fuyao_key(&api_key, "热榜排名走势")?;
+    fuyao::fetch_hot_rank_trend(&code, days.unwrap_or(14), key).await
+}
+
+/// 个股分红送转事件（K 线除权标记）
+#[tauri::command]
+pub async fn get_dividend_events(
+    code: String,
+    api_key: Option<String>,
+) -> Result<Vec<DividendEvent>, String> {
+    let key = require_fuyao_key(&api_key, "复权事件")?;
+    fuyao::fetch_dividend_events(&code, key).await
 }
 
 #[cfg(test)]

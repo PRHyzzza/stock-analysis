@@ -1,5 +1,9 @@
 <script setup>
 import KlineChart from "./KlineChart.vue";
+import { invoke } from "@tauri-apps/api/core";
+import { getFuyaoKey } from "../utils/fuyao.js";
+import { buildDividendMarkers } from "../utils/dividendMarkers.js";
+import { useAbnormalMonitor } from "../composables/useAbnormalMonitor.js";
 import IntradayChart from "./IntradayChart.vue";
 import MoneyFlowModal from "./MoneyFlowModal.vue";
 import AlertsModal from "./AlertsModal.vue";
@@ -58,6 +62,40 @@ const { getConfig: getMaConfig } = useMaAlerts();
 
 /** 价格提醒数量（合并弹窗「价格提醒」Tab 用） */
 const { countEnabledForCode: countPriceAlerts } = usePriceAlerts();
+
+/** 同花顺异动监控徽标 */
+const { abnormalMap, ensureAbnormalMonitor } = useAbnormalMonitor();
+const abnormalInfo = computed(() =>
+  props.selectedStock ? abnormalMap.value.get(props.selectedStock.code) || null : null
+);
+watch(
+  () => props.selectedStock?.code,
+  () => { ensureAbnormalMonitor(); },
+  { immediate: true }
+);
+
+/** 除权除息 K 线标记（同花顺复权事件，按当前股票拉取，5 分钟缓存） */
+const dividendEvents = ref([]);
+let dividendReqCode = "";
+watch(
+  () => props.selectedStock?.code,
+  async (code) => {
+    dividendReqCode = code || "";
+    dividendEvents.value = [];
+    if (!code || isHKCode(code) || !getFuyaoKey()) return;
+    try {
+      const list = await invoke("get_dividend_events", { code, apiKey: getFuyaoKey() });
+      if (dividendReqCode === code) dividendEvents.value = Array.isArray(list) ? list : [];
+    } catch {
+      // 失败不影响 K 线展示
+    }
+  },
+  { immediate: true }
+);
+const chartMarkers = computed(() => [
+  ...(props.watchlistMarkers || []),
+  ...buildDividendMarkers(dividendEvents.value, props.klineData, props.klinePeriod),
+]);
 
 /** 合并提醒弹窗 / 资金流向弹窗 */
 const showAlertsModal = ref(false);
@@ -158,6 +196,11 @@ const sinceAddedPct = computed(() => {
           <span class="stock-code">{{ selectedStock.code }}</span>
           <span v-if="isHK" class="market-badge market-hk">港股</span>
           <span
+            v-if="abnormalInfo"
+            class="abnormal-badge"
+            :title="`${abnormalInfo.label}${abnormalInfo.startDate ? ` ${abnormalInfo.startDate}~${abnormalInfo.endDate}` : ''}`"
+          >{{ abnormalInfo.label }}</span>
+          <span
             v-if="sinceAddedPct != null"
             class="since-added"
             :class="trendClass(sinceAddedPct)"
@@ -209,7 +252,7 @@ const sinceAddedPct = computed(() => {
           :data="klineData"
           :loading="klineLoading"
           :period="klinePeriod"
-          :markers="watchlistMarkers"
+          :markers="chartMarkers"
           :code="selectedStock?.code ?? ''"
           :fetched-at="klineFetchedAt"
           :stale="klineStale"
@@ -406,6 +449,19 @@ const sinceAddedPct = computed(() => {
 .market-badge.market-hk {
   color: var(--warn-ink);
   background: var(--warn-bg);
+}
+
+.abnormal-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  color: var(--warn-ink);
+  background: var(--warn-bg);
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 自选以来涨跌幅徽标 */

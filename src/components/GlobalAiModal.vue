@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { useAiAnalysis } from "../composables/useAiAnalysis";
+import { loadStockIntel } from "../composables/stockIntel.js";
 import { inferMarket } from "../utils/market.js";
 import AiApiKeySetup from "./ai/AiApiKeySetup.vue";
 import AiChatMessages from "./ai/AiChatMessages.vue";
@@ -90,9 +91,11 @@ async function handleSend() {
   }
 
   try {
-    // 注入大盘指数 + 快捷股票上下文
+    // 注入大盘指数 + 快捷股票上下文 + 同花顺情报（估值/财务/板块/异动）
+    const intel = quickStock.value ? await loadStockIntel(quickStock.value) : null;
     await sendGlobalMessage(text, quickStock.value, {
       indices: props.indices,
+      ...(intel || {}),
     });
   } catch (e) {
     if (e.message === "NO_API_KEY") {

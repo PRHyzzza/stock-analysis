@@ -20,7 +20,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-compare", "open-ichimoku-screener", "open-sentiment"]);
+defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-compare", "open-ichimoku-screener", "open-sentiment", "open-sector"]);
 </script>
 
 <template>
@@ -87,6 +87,15 @@ defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open
             <path d="M1.5 8h2.6l1.5-4.5L9 12.5l1.6-4.5h3.4" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span class="label">情绪</span>
+        </button>
+        <button class="tool-btn" aria-label="板块行情" title="板块行情（行业 / 概念 / 成分股）" @click="$emit('open-sector')">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+            <rect x="9" y="2" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+            <rect x="2" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+            <rect x="9" y="9" width="5" height="5" rx="1" stroke="currentColor" stroke-width="1.3"/>
+          </svg>
+          <span class="label">板块</span>
         </button>
       </div>
 

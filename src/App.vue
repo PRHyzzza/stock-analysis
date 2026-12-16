@@ -16,6 +16,7 @@ import ChipDistribution from "./components/ChipDistribution.vue";
 import BacktestModal from "./components/BacktestModal.vue";
 import CompareModal from "./components/CompareModal.vue";
 import MarketSentimentModal from "./components/MarketSentimentModal.vue";
+import SectorModal from "./components/SectorModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import IwencaiModal from "./components/IwencaiModal.vue";
 import { useWatchlist } from "./composables/useWatchlist";
@@ -189,6 +190,14 @@ const showSentimentModal = ref(false);
 function openSentimentModal() { showSentimentModal.value = true; }
 function closeSentimentModal() { showSentimentModal.value = false; }
 
+const showSectorModal = ref(false);
+function openSectorModal() { showSectorModal.value = true; }
+function closeSectorModal() { showSectorModal.value = false; }
+function handleSectorSelectStock(stock) {
+  selectIwencaiStock(stock);
+  closeSectorModal();
+}
+
 // ---- 设置弹窗 ----
 const showSettingsModal = ref(false);
 function openSettingsModal() { showSettingsModal.value = true; }
@@ -336,6 +345,7 @@ function onKeydown(e) {
     closeChipModal();
     closeSettingsModal();
     closeSentimentModal();
+    closeSectorModal();
   }
 }
 
@@ -575,6 +585,7 @@ onUnmounted(() => {
       @open-compare="openCompareModal"
       @open-ichimoku-screener="openIchimokuScreener"
       @open-sentiment="openSentimentModal"
+      @open-sector="openSectorModal"
     />
 
     <!-- 主体区域: 左-列表 | 右-详情 -->
@@ -707,6 +718,13 @@ onUnmounted(() => {
     <MarketSentimentModal
       :show="showSentimentModal"
       @close="closeSentimentModal"
+    />
+
+    <!-- 板块行情弹窗 -->
+    <SectorModal
+      :show="showSectorModal"
+      @close="closeSectorModal"
+      @select-stock="handleSectorSelectStock"
     />
 
     <!-- 设置弹窗 -->
