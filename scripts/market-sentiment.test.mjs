@@ -1,10 +1,9 @@
 /**
- * 短线情绪与题材强度单测 — 覆盖 `src/utils/marketSentiment.js` 的三个纯函数。
+ * 短线情绪单测 — 覆盖 `src/utils/marketSentiment.js` 的纯函数。
  *
- * 背景：这两块是超短线唯一可用的「环境 + 题材」输入，算法错了不会报错，只会
- * 让分数悄悄失真。特别要守住两条：
- * 1. 数据缺失不能当「0 跌停 / 0 炸板」算（那会把没数据伪装成情绪极好）
- * 2. 融资融券 / 沪股通这类通用概念不能当题材（实测每只票都有，会把强度拉平）
+ * 背景：这是超短线唯一可用的「环境」输入，算法错了不会报错，只会
+ * 让分数悄悄失真。特别要守住：数据缺失不能当「0 跌停 / 0 炸板」算
+ * （那会把没数据伪装成情绪极好）。
  *
  * 跑法：pnpm test（= node --test "scripts/*.test.mjs"）
  */
@@ -13,8 +12,6 @@ import assert from "node:assert/strict";
 
 import {
   sentimentOf,
-  sectorBoostOf,
-  isGenericSector,
   describeSentiment,
 } from "../src/utils/marketSentiment.js";
 
@@ -101,70 +98,6 @@ test("情绪：分数恒在 0-100、系数恒在 0.90-1.10", () => {
     assert.ok(s.score >= 0 && s.score <= 100, `score=${s.score}`);
     assert.ok(s.factor >= 0.9 && s.factor <= 1.1, `factor=${s.factor}`);
   }
-});
-
-test("通用概念识别：通道/指数/持仓类标签不算题材", () => {
-  assert.equal(isGenericSector("融资融券"), true);
-  assert.equal(isGenericSector("沪股通"), true);
-  assert.equal(isGenericSector("同花顺漂亮100"), true);
-  assert.equal(isGenericSector("白酒概念"), false);
-  assert.equal(isGenericSector("工业金属"), false);
-  assert.equal(isGenericSector(""), false);
-});
-
-test("题材强度：取非通用板块里最强的一条", () => {
-  const sectors = [
-    { thscode: "885520.TI", name: "沪股通", kind: "cn_concept" },
-    { thscode: "885525.TI", name: "白酒概念", kind: "cn_concept" },
-    { thscode: "881273.TI", name: "白酒", kind: "industry" },
-  ];
-  const quotes = new Map([
-    ["885520.TI", 0.4],
-    ["885525.TI", 2.1],
-    ["881273.TI", 1.0],
-  ]);
-  const r = sectorBoostOf(sectors, quotes);
-  assert.equal(r.available, true);
-  // +2.1% 落在 [1.5, 3] 区间 → 4~6 之间
-  assert.ok(r.boost > 4 && r.boost < 6, `实际 ${r.boost}`);
-  assert.equal(r.best.name, "白酒概念");
-});
-
-test("题材强度：全是通用概念时不加成，并说明原因", () => {
-  const r = sectorBoostOf(
-    [
-      { thscode: "885338.TI", name: "融资融券", kind: "cn_concept" },
-      { thscode: "885520.TI", name: "沪股通", kind: "cn_concept" },
-    ],
-    new Map([["885338.TI", 5], ["885520.TI", 4]])
-  );
-  assert.equal(r.available, false);
-  assert.equal(r.boost, 0);
-  assert.match(r.reason, /通用标签/);
-});
-
-test("题材强度：板块全跌不加负分（风险项已单独扣）", () => {
-  const r = sectorBoostOf(
-    [{ thscode: "881168.TI", name: "工业金属", kind: "industry" }],
-    new Map([["881168.TI", -3.2]])
-  );
-  assert.equal(r.available, true);
-  assert.equal(r.boost, 0);
-  assert.match(r.reason, /无明显强势/);
-});
-
-test("题材强度：板块涨幅缺失时不假装持平", () => {
-  const r = sectorBoostOf(
-    [{ thscode: "881168.TI", name: "工业金属", kind: "industry" }],
-    new Map()
-  );
-  assert.equal(r.available, false);
-  assert.match(r.reason, /行情缺失/);
-});
-
-test("题材强度：空板块列表返回不可用", () => {
-  assert.equal(sectorBoostOf([], new Map()).available, false);
-  assert.equal(sectorBoostOf(null, null).available, false);
 });
 
 function round1(v) {

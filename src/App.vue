@@ -1,6 +1,5 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import TitleBar from "./components/TitleBar.vue";
@@ -17,29 +16,22 @@ import ChipDistribution from "./components/ChipDistribution.vue";
 import BacktestModal from "./components/BacktestModal.vue";
 import CompareModal from "./components/CompareModal.vue";
 import MarketSentimentModal from "./components/MarketSentimentModal.vue";
-import PositionModal from "./components/PositionModal.vue";
-import PaperTradingModal from "./components/PaperTradingModal.vue";
-import ProfileModal from "./components/ProfileModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import IwencaiWindow from "./components/IwencaiWindow.vue";
 import { useWatchlist } from "./composables/useWatchlist";
-import { usePositions } from "./composables/usePositions";
 import { useQuoteLoader } from "./composables/useQuoteLoader";
 import { useKlineData } from "./composables/useKlineData";
 import { useMarketIndices } from "./composables/useMarketIndices";
 import { useMoneyFlow } from "./composables/useMoneyFlow";
 import { useIntradayData } from "./composables/useIntradayData";
 import { deleteStockMessages } from "./composables/aiMessageStore";
-import { useUserProfileSingleton } from "./composables/useUserProfile";
 import { useWatchlistNotifications } from "./composables/useWatchlistNotifications";
 import { useMaAlerts } from "./composables/useMaAlerts";
 import { usePriceAlerts } from "./composables/usePriceAlerts";
-import { usePositionAlerts } from "./composables/usePositionAlerts";
 import { useChildWindows } from "./composables/useChildWindows";
 import { useGlobalShortcuts } from "./composables/useGlobalShortcuts";
 import { useSettings } from "./composables/useSettings";
 import { useTradingCalendar } from "./composables/useTradingCalendar";
-import { usePaperAccount } from "./composables/usePaperAccount.js";
 import { isTradingHours } from "./utils/marketTime.js";
 import { inferMarket } from "./utils/market.js";
 import { MARKER } from "./utils/chartTheme.js";
@@ -119,12 +111,6 @@ function handleIchimokuAddWatchlist(picks) {
 const showAiModal = ref(false);
 function openAiModal() {
   showAiModal.value = true;
-  // 打开 AI 弹窗时立刻刷新所有持仓实时价格
-  positions.value.forEach((pos) => {
-    loadQuote({ code: pos.code }).then((quote) => {
-      if (quote) updatePositionQuote(pos.code, quote);
-    });
-  });
   // 确保切换 AI 弹窗时数据已加载
   if (selectedStock.value && !klineData.value && !klineLoading.value) {
     loadKlineData(selectedStock.value);
@@ -182,80 +168,6 @@ const showSentimentModal = ref(false);
 function openSentimentModal() { showSentimentModal.value = true; }
 function closeSentimentModal() { showSentimentModal.value = false; }
 
-// ---- 持仓弹窗 ----
-const showPositionsModal = ref(false);
-const { positions, addPosition, removePosition, updatePositionQuote, setFxRate } = usePositions();
-const { loadProfile } = useUserProfileSingleton();
-
-async function handleAddPosition(pos) {
-  addPosition(pos);
-  // 立即获取新增持仓的实时行情
-  const quote = await loadQuote({ code: pos.code });
-  if (quote) updatePositionQuote(pos.code, quote);
-}
-
-async function handleEditPosition(pos) {
-  addPosition(pos);
-  // 立即刷新修改后持仓的实时行情
-  const quote = await loadQuote({ code: pos.code });
-  if (quote) updatePositionQuote(pos.code, quote);
-}
-
-function openPositionsModal() { showPositionsModal.value = true; }
-function closePositionsModal() { showPositionsModal.value = false; }
-
-// ---- 模拟盘弹窗（选股驱动 · 每日向前累积）----
-const showPaperModal = ref(false);
-function openPaperModal() { showPaperModal.value = true; }
-function closePaperModal() { showPaperModal.value = false; }
-
-// 模拟盘账户是单例（§7.12）；这里取池与持仓用于「点标的→切详情」时取中文名
-const paperAccount = usePaperAccount();
-const { pool: paperPool, addToPool: paperAddToPool, removeFromPool: paperRemoveFromPool } = paperAccount;
-
-/** 当前详情页股票是否已在模拟盘自选（DetailActionBar 的按钮态） */
-const selectedInPaperPool = computed(() => {
-  const code = selectedStock.value?.code;
-  if (!code) return false;
-  return (paperPool.value || []).some((p) => p.code === code);
-});
-
-/**
- * 详情页「模拟盘」按钮：池内 → 移出；池外 → 加入。
- * 池外持仓不会被强制平仓（引擎只卖不买），因此这里只需切换池成员。
- */
-function handleTogglePaperPool(stock) {
-  const code = String(stock?.code || "").trim();
-  if (!/^\d{6}$/.test(code)) return;
-  if (selectedInPaperPool.value) {
-    paperRemoveFromPool(code);
-    return;
-  }
-  paperAddToPool([{ code, name: stock?.name || "", source: "detail" }]);
-}
-
-function handlePaperOpenDetail(code) {
-  const c = String(code || "").replace(/\.(SH|SZ|BJ)$/i, "");
-  if (!c) return;
-  const market = inferMarket(c);
-  const poolItem = paperPool.value.find((p) => p.code === c);
-  const posItem = positions.value.find((p) => p.code === c);
-  closePaperModal();
-  selectStock({
-    code: c,
-    name: poolItem?.name || posItem?.name || c,
-    market,
-    price: 0, change: 0, changePct: 0,
-    open: 0, high: 0, low: 0, prevClose: 0,
-    volume: 0, turnover: 0, turnoverRate: 0, pe: 0, amplitude: 0,
-  });
-}
-
-// ---- 画像弹窗 ----
-const showProfileModal = ref(false);
-function openProfileModal() { showProfileModal.value = true; }
-function closeProfileModal() { showProfileModal.value = false; }
-
 // ---- 设置弹窗 ----
 const showSettingsModal = ref(false);
 function openSettingsModal() { showSettingsModal.value = true; }
@@ -272,14 +184,6 @@ const {
 const { checkAndNotify, prevPrices } = useWatchlistNotifications();
 const { configs: maAlerts, checkMaAlerts, removeConfig } = useMaAlerts();
 const { alerts: priceAlerts, checkPriceAlerts } = usePriceAlerts();
-// 持仓止损/止盈提醒（第 4 套通知）：configs 为 { [code]: {stopLossPct, takeProfitPct} }
-const {
-  configs: positionAlertConfigs,
-  checkPositionAlerts,
-  setConfig: setPositionAlertConfig,
-  getConfig: getPositionAlertConfig,
-  removeConfig: removePositionAlertConfig,
-} = usePositionAlerts();
 const { state: settings } = useSettings();
 // 交易日历（A 股，识别法定节假日/调休；无 Key 时降级为周末判断）
 const { init: initTradingCalendar } = useTradingCalendar();
@@ -408,7 +312,6 @@ function onKeydown(e) {
     closeAiModal();
     closeGlobalAiModal();
     closeChipModal();
-    closePositionsModal();
     closeSettingsModal();
     closeSentimentModal();
   }
@@ -418,10 +321,6 @@ let indicesTimer;
 let quotesTimer;
 let klineTimer;
 let intradayTimer;
-/** 模拟盘净值补点（只记账不下单）：5 分钟一次，盘外自动跳过 */
-let paperNavTimer;
-/** 模拟盘自动买入扫描：1 分钟一次，组内 intervalMs 节流 */
-let paperScanTimer;
 
 // ── 交易时段感知轮询 ──
 // 盘外（收盘/午休/周末/节假日）自动停请求，开盘自动恢复：
@@ -443,10 +342,9 @@ const windowHidden = computed(() => docHidden.value || trayHidden.value);
 /** 定时器实际使用的间隔（不可见时放宽；实现见 utils/refreshInterval.js，全局单一真源） */
 const effectiveInterval = effectiveRefreshInterval;
 
-/** 自选/持仓是否含港股（港股休市日与 A 股不同，由静态假期表单独判定） */
+/** 自选是否含港股（港股休市日与 A 股不同，由静态假期表单独判定） */
 const hasHkStock = computed(() =>
-  watchlist.value.some((s) => /^\d{5}$/.test(s.code)) ||
-  positions.value.some((p) => /^\d{5}$/.test(p.code))
+  watchlist.value.some((s) => /^\d{5}$/.test(s.code))
 );
 
 /** A 股或港股任一在交易时段（无港股时不请求港股判断，A 股休市日可完全零轮询） */
@@ -476,8 +374,6 @@ function rescheduleTimers() {
   clearInterval(quotesTimer);
   clearInterval(klineTimer);
   clearInterval(intradayTimer);
-  clearInterval(paperNavTimer);
-  clearInterval(paperScanTimer);
 
   if (settings.indicesRefreshMs > 0) {
     indicesTimer = setInterval(() => sessionTick(loadIndices), effectiveInterval(settings.indicesRefreshMs));
@@ -495,8 +391,6 @@ function rescheduleTimers() {
       if (selectedStock.value) loadIntradayData(selectedStock.value);
     }), effectiveInterval(settings.intradayRefreshMs));
   }
-  // 模拟盘自动买入扫描：1 分钟 tick，组内 intervalMs 自行节流；sessionTick 保证盘外不请求
-  paperScanTimer = setInterval(() => sessionTick(() => paperAccount.runAutoScan()), effectiveInterval(60 * 1000));
 }
 
 /** 可见性变化：不可见时放宽间隔、恢复可见时立即补刷一次（离开期间数据大概率已过期） */
@@ -578,21 +472,12 @@ onMounted(() => {
       openGlobalAiModal();
     }
   });
-  // 拉取港元兑人民币汇率
-  invoke("get_fx_rate").then((rate) => setFxRate(rate)).catch(() => {});
-  // 加载用户画像
-  loadProfile();
   // 初始化 A 股交易日历（无 Key / 请求失败时静默降级为周末判断）
   initTradingCalendar();
   // 加载指数行情
   loadIndices();
   // 初始设置定时器
   rescheduleTimers();
-  // 模拟盘净值补点：打开应用先记一次，之后每 5 分钟一次（盘外跳过、同日覆盖）
-  paperAccount.maybeRecordNav();
-  if (!isMiniMode && !isIwencaiMode) {
-    paperNavTimer = setInterval(() => paperAccount.maybeRecordNav(), 5 * 60 * 1000);
-  }
   // 左侧所有自选股刷新实时数据
   refreshAllQuotes();
   // 右侧选中股票加载数据
@@ -619,8 +504,6 @@ async function refreshAllQuotes() {
   const priceAlertCodes = [
     ...new Set(priceAlerts.value.filter((a) => a.enabled).map((a) => a.code)),
   ];
-  // 已配置止损/止盈阈值的持仓（用于下方按持仓逐只检查）
-  const positionAlertCodes = Object.keys(positionAlertConfigs.value);
   const codes = [...new Set([...watchlist.value.map((s) => s.code), ...maCodes, ...priceAlertCodes])];
   if (codes.length > 0) {
     const quotes = await loadQuotesBatch(codes);
@@ -650,23 +533,6 @@ async function refreshAllQuotes() {
       quoteStale.value = true;
     }
   }
-  // 刷新持仓的实时行情（含港股，批量接口内部处理）
-  const posCodes = positions.value.map((p) => p.code);
-  if (posCodes.length > 0) {
-    const quotes = await loadQuotesBatch(posCodes);
-    if (quotes) {
-      quotes.forEach((quote) => updatePositionQuote(quote.code, quote));
-      // 持仓止损/止盈检查：只对配置过阈值的持仓逐只判断，未配置的直接跳过
-      // 通知失败（权限/系统异常）静默忽略，不影响行情刷新
-      const positioned = new Map(positions.value.map((p) => [p.code, p]));
-      quotes.forEach((quote) => {
-        const pos = positioned.get(quote.code);
-        if (pos && positionAlertCodes.includes(quote.code)) {
-          checkPositionAlerts(quote, pos, settings).catch(() => {});
-        }
-      });
-    }
-  }
   // 同时刷新当前选中股票的资金流向（历史数据走内部 2 分钟节流，避免高频请求）
   if (selectedStock.value) {
     loadMoneyFlow(selectedStock.value);
@@ -687,8 +553,6 @@ onUnmounted(() => {
   clearInterval(quotesTimer);
   clearInterval(klineTimer);
   clearInterval(intradayTimer);
-  clearInterval(paperNavTimer);
-  clearInterval(paperScanTimer);
 });
 </script>
 
@@ -713,9 +577,6 @@ onUnmounted(() => {
       :indices="indices"
       :refreshing="refreshing"
       @refresh="handleManualRefresh"
-      @open-positions="openPositionsModal"
-      @open-paper="openPaperModal"
-      @open-profile="openProfileModal"
       @open-settings="openSettingsModal"
       @open-global-ai="openGlobalAiModal"
       @open-iwencai="openIwencaiWindow"
@@ -763,14 +624,12 @@ onUnmounted(() => {
         :kline-stale="klineStale"
         :intraday-fetched-at="intradayFetchedAt"
         :intraday-stale="intradayStale"
-        :in-paper-pool="selectedInPaperPool"
         @toggle-watchlist="handleToggleWatchlist"
         @change-kline-period="changeKlinePeriod"
         @open-tech-modal="openTechModal"
         @open-ai-modal="openAiModal"
         @open-chip-modal="openChipModal"
         @open-backtest-modal="openBacktestModal"
-        @toggle-paper-pool="handleTogglePaperPool"
         @load-intraday="loadIntradayData(selectedStock)"
         @retry-quote="refreshAllQuotes()"
         @retry-kline="loadKlineData(selectedStock)"
@@ -804,7 +663,6 @@ onUnmounted(() => {
       :kline-period="klinePeriod"
       :money-flow="moneyFlow"
       :indices="indices"
-      :positions="positions"
       @close="closeAiModal"
       @add-watchlist="handleAiAddWatchlist"
       @view-stock="handleAiViewStock"
@@ -814,7 +672,6 @@ onUnmounted(() => {
     <GlobalAiModal
       :show="showGlobalAiModal"
       :indices="indices"
-      :positions="positions"
       :screening-request="screeningRequest"
       @close="closeGlobalAiModal"
       @screening-consumed="screeningRequest = null"
@@ -849,29 +706,6 @@ onUnmounted(() => {
     <MarketSentimentModal
       :show="showSentimentModal"
       @close="closeSentimentModal"
-    />
-
-    <!-- 持仓弹窗 -->
-    <PositionModal
-      :show="showPositionsModal"
-      :positions="positions"
-      @close="closePositionsModal"
-      @add="handleAddPosition"
-      @edit="handleEditPosition"
-      @remove="removePosition"
-    />
-
-    <!-- 模拟盘弹窗（手动交易） -->
-    <PaperTradingModal
-      :show="showPaperModal"
-      @close="closePaperModal"
-      @open-detail="handlePaperOpenDetail"
-    />
-
-    <!-- 画像弹窗 -->
-    <ProfileModal
-      :show="showProfileModal"
-      @close="closeProfileModal"
     />
 
     <!-- 设置弹窗 -->

@@ -12,8 +12,6 @@ import assert from "node:assert/strict";
 import {
   BOARD_BUCKETS,
   MIN_PROMOTION_SAMPLES,
-  auctionFlagsOf,
-  describeAuction,
   describePromotion,
   promotionStats,
 } from "../src/utils/eventSignals.js";
@@ -93,37 +91,4 @@ test("晋级率：日期乱序输入也能识别最新日", () => {
   assert.equal(st.newestDate, "2026-11-05");
   assert.equal(st.levels.find((b) => b.id === "b2").todayCount, 1);
   assert.equal(st.levels.find((b) => b.id === "b2").samples, 2);
-});
-
-test("竞价归组：一只票多条异动时取涨幅绝对值最大的那条", () => {
-  const items = [
-    { code: "600000", name: "浦发银行", warn_name: "大单买入", bid_change_pct: 1.2, at: "09:20" },
-    { code: "600000", name: "浦发银行", warn_name: "涨停试盘", bid_change_pct: 3.5, at: "09:25" },
-    { code: "000001", name: "平安银行", warn_name: "竞价抢筹", bid_change_pct: -2.0, at: "09:21" },
-  ];
-  const map = auctionFlagsOf(items);
-  assert.equal(map.size, 2);
-  assert.equal(map.get("600000").primary.warn_name, "涨停试盘");
-  assert.equal(map.get("600000").all.length, 2);
-  assert.equal(map.get("000001").primary.warn_name, "竞价抢筹");
-});
-
-test("竞价文案：涨幅缺失显示 --，且涨幅必须带「竞价」限定", () => {
-  assert.equal(describeAuction({ primary: { warn_name: "涨停试盘", bid_change_pct: null } }), "涨停试盘（竞价 --）");
-  assert.equal(
-    describeAuction({ primary: { warn_name: "涨停试盘", bid_change_pct: 3.2, at: "09:25" } }),
-    "涨停试盘（竞价 +3.20%，09:25）"
-  );
-  assert.equal(describeAuction({ primary: { warn_name: "涨停试盘", bid_change_pct: -1.5 } }), "涨停试盘（竞价 -1.50%）");
-  // 实测里「急速下跌」配正涨幅是真实存在的，文案必须能自洽
-  assert.equal(
-    describeAuction({ primary: { warn_name: "急速下跌", bid_change_pct: 1.78 } }),
-    "急速下跌（竞价 +1.78%）"
-  );
-  assert.equal(describeAuction(null), "");
-});
-
-test("竞价归组：空入参与无代码项被忽略", () => {
-  assert.equal(auctionFlagsOf(null).size, 0);
-  assert.equal(auctionFlagsOf([{ name: "无代码" }, { code: "" }]).size, 0);
 });

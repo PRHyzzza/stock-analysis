@@ -1,16 +1,10 @@
 <script setup>
 import HotList from "./HotList.vue";
 import SearchDropdown from "./SearchDropdown.vue";
-import { ref, computed } from "vue";
+import { ref } from "vue";
 import { useStockSearch } from "../composables/useStockSearch.js";
-import { usePositions } from "../composables/usePositions.js";
 import { isHKCode } from "../utils/market.js";
 import { trendClass, fmtNum, fmtPctOrDash } from "../utils/format.js";
-
-const { positions } = usePositions();
-
-/** 持仓代码集合，用于标记自选列表中的持仓股 */
-const heldCodes = computed(() => new Set(positions.value.map((p) => p.code)));
 
 const props = defineProps({
   watchlist: { type: Array, required: true },
@@ -120,8 +114,7 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
             @keydown.space.prevent="selectStock(stock)"
           >
             <div class="item-left">
-              <span class="item-name" :class="{ 'has-position': heldCodes.has(stock.code) }">{{ stock.name }}</span>
-              <span v-if="heldCodes.has(stock.code)" class="position-badge" title="持仓中">持</span>
+              <span class="item-name">{{ stock.name }}</span>
               <span class="item-code">{{ stock.code }}</span>
               <span v-if="isHKCode(stock.code)" class="market-badge-sm market-hk">HK</span>
             </div>
@@ -365,23 +358,6 @@ defineExpose({ focusSearch: () => searchDropdownRef.value?.focus() });
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 持仓股：名称琥珀高亮 */
-.item-name.has-position {
-  color: var(--warn-ink);
-}
-
-/* 持仓角标 */
-.position-badge {
-  font-size: 10px;
-  font-weight: 700;
-  color: var(--warn-ink);
-  background: var(--warn-bg);
-  border-radius: var(--radius-xs);
-  padding: 1px 5px;
-  line-height: 1;
-  flex-shrink: 0;
 }
 
 .item-code {

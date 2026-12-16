@@ -16,7 +16,6 @@ const props = defineProps({
   klinePeriod: { type: String, default: "day" },
   moneyFlow: { type: Object, default: null },
   indices: { type: Array, default: null },
-  positions: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(["close", "add-watchlist", "view-stock"]);
@@ -90,7 +89,6 @@ async function handleSend() {
       moneyFlow: props.moneyFlow,
       indices: props.indices,
       chipData,
-      positions: props.positions,
       // 预计算技术指标：系统算好最新值/信号注入上下文，避免模型手算 EMA 递归出错
       indicators: calcIndicators(props.klineData),
     };

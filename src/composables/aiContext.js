@@ -120,23 +120,6 @@ export function serializeContext(contextData) {
     parts.push(`## 预加载大盘指数\n${JSON.stringify(contextData.indices, null, 2)}`);
   }
 
-  if (contextData.positions && Array.isArray(contextData.positions) && contextData.positions.length > 0) {
-    const posSummary = contextData.positions.map((p) => {
-      // price 缺失（数据未加载）时显示 "--" 而非回退到成本价（避免误导）
-      const hasPrice = p.price > 0 && p.buyPrice > 0;
-      return {
-        代码: p.code,
-        名称: p.name,
-        成本: p.buyPrice,
-        数量: p.quantity,
-        现价: p.price > 0 ? p.price : "--",
-        买入日期: p.buyDate || "未知",
-        盈亏: hasPrice ? `${((p.price - p.buyPrice) * (p.quantity || 0)).toFixed(2)} (${(((p.price - p.buyPrice) / p.buyPrice) * 100).toFixed(2)}%)` : "无实时价格",
-      };
-    });
-    parts.push(`## 用户持仓数据\n${JSON.stringify(posSummary, null, 2)}\n（说明：以上是用户的当前持仓，用户可能会询问持仓分析、盈亏评估等问题，请结合这些数据回答。）`);
-  }
-
   if (contextData.chipData) {
     const chip = contextData.chipData;
     const costStr = chip.costLevels
@@ -172,11 +155,10 @@ export function serializeContext(contextData) {
  * 构建完整的 AI 系统提示词
  * @param {Object|null} currentStock - 当前选中的股票
  * @param {Object|null} contextData - 预加载的上下文数据
- * @param {string} userProfile - 用户画像 markdown 原文（可选）
  * @param {boolean} webSearchEnabled - 联网搜索是否开启（关闭时剔除搜索 skill 的提示词）
  * @returns {string}
  */
-export function buildSystemPrompt(currentStock, contextData, userProfile, webSearchEnabled = true) {
+export function buildSystemPrompt(currentStock, contextData, webSearchEnabled = true) {
   // skills 提示词是静态文案（只随联网开关变化），走模块级缓存，避免每轮重复拼接
   const skillsPrompt = getSkillsPromptCached(webSearchEnabled);
 
@@ -226,17 +208,11 @@ ${preloadedData}
 `
     : "";
 
-  // 用户画像
-  const profileSection = userProfile
-    ? `\n## 用户画像\n${userProfile}\n\n> 画像仅作参考，回答时点到为止，不要复述画像内容。\n`
-    : "";
-
   const prompt = systemPromptTemplate
     .replace("{{BEIJING_TIME}}", beijingTime)
     .replace("{{PRELOAD_SECTION}}", preloadSection)
     .replace("{{SKILL_PROMPTS}}", skillsPrompt)
     .replace("{{SEARCH_POLICY}}", searchPolicy)
-    .replace("{{USER_PROFILE}}", profileSection)
     .replace("{{MARKET_RULES}}", marketRules)
     .replace("{{STOCK_CONTEXT}}", context);
 

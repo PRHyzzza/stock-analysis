@@ -4,7 +4,6 @@ import { getMergedTools, getMergedToolImpl, getToolImpl } from "../skills/index.
 import { PICKS_MARKER } from "../skills/StockPicks.js";
 import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached } from "./aiContext.js";
 import { callLlmStream } from "./llmClient.js";
-import { useUserProfileSingleton } from "./useUserProfile.js";
 import { useSettings } from "./useSettings.js";
 import { loadStockMessages, saveStockMessages, isStockInWatchlist } from "./aiMessageStore.js";
 
@@ -66,7 +65,6 @@ function trimMessagesToBudget(messages, maxChars = 6000) {
 
 /** 各场景 max_tokens（后端缺省 393216，前端按场景收紧以控制成本与延迟） */
 const MAX_TOKENS_MAIN = 8192;    // 主对话 / Agent 循环
-const MAX_TOKENS_PROFILE = 512;  // 用户画像增量更新（固定三行输出）
 
 /**
  * 单个工具结果的字符上限：分时一次约 3 万字符、K 线上万字符，
@@ -119,12 +117,11 @@ function stubOldToolResults(list, maxChars = CONTEXT_CHAR_BUDGET) {
 
 /**
  * 构建全局 AI 对话的系统提示词（无股票上下文）
- * @param {string} userProfile - 用户画像 markdown
  * @param {Object|null} currentStock - 快捷引用股票（@代码，有则走 buildSystemPrompt）
- * @param {Object|null} contextData - 预加载数据（大盘指数 / 用户持仓）
+ * @param {Object|null} contextData - 预加载数据（大盘指数）
  * @param {boolean} webSearchEnabled - 联网搜索是否开启
  */
-function buildGlobalSystemPrompt(userProfile, currentStock = null, contextData = null, webSearchEnabled = true) {
+function buildGlobalSystemPrompt(currentStock = null, contextData = null, webSearchEnabled = true) {
   const skillsPrompt = (() => { try { return getSkillsPromptCached(webSearchEnabled); } catch { return ""; } })();
   const preloaded = contextData ? serializeContext(contextData) : "";
   // 全局 AI 同样注入北京时间（模型需要知道"今天"才能判断新闻新旧）
@@ -146,15 +143,10 @@ ${skillsPrompt}
 联网搜索已开启，但不是每次回答都要搜索：需要政策/公告/新闻等时效信息、用户明确要求查最新、或个股异动需要外部原因时才搜索；概念解释、交易规则等通用知识直接回答。需要搜索时先拆实词关键词（如「600519 一季报」），再叠加本地工具数据，回答标注来源；搜不到就明确告知，不要编造新闻内容。` : `
 联网搜索已关闭，不要尝试调用搜索工具，直接使用本地工具与已有知识回答。`}
 
-## 用户画像
-${userProfile ? userProfile : "（未设置）"}
-
-> 画像仅作参考，回答时点到为止，不要复述画像内容。
-
 ${preloaded ? `## 系统已预加载的数据
 ${preloaded}
 
-**注意**：以上大盘指数及持仓数据已随对话预加载。用户询问大盘环境、指数走势或持仓情况时，直接使用这些数据回答，无需重复调用工具。
+**注意**：以上大盘指数数据已随对话预加载。用户询问大盘环境、指数走势时，直接使用这些数据回答，无需重复调用工具。
 ` : ""}
 
 ${MARKET_RULES.A}
@@ -249,71 +241,11 @@ export function useAiAnalysis(globalMode = false) {
     error.value = "";
   }
 
-  // 后台画像更新串行链：并发更新会"先读后写"交错导致画像增量互相覆盖，
-  // 串行化保证每次写回都基于最新画像（后一次覆盖前一次，语义正确）
-  let profileUpdateChain = Promise.resolve();
-  // 画像更新节流：10 分钟内最多 1 次（每轮对话都调 LLM 更新画像成本高，
-  // 且大部分轮次无新信息）；极短消息（"继续/展开"等）无增量信息，跳过
-  let lastProfileUpdateAt = 0;
-
   /**
-   * 后台异步更新用户画像：用非流式调用让 AI 总结本轮对话，增量更新画像
-   * 失败静默处理，不影响主流程
-   */
-  function updateUserProfileBackground(userText, aiResponse) {
-    const now = Date.now();
-    if (now - lastProfileUpdateAt < 10 * 60 * 1000) return Promise.resolve();
-    if (!userText || userText.trim().length <= 10) return Promise.resolve();
-    lastProfileUpdateAt = now;
-
-    profileUpdateChain = profileUpdateChain
-      .then(async () => {
-        const { profileContent, saveProfile } = useUserProfileSingleton();
-        // 写回前重新读取最新画像，避免覆盖其他更新的结果
-        const currentProfile = profileContent.value || "";
-
-        const updatePrompt = `根据对话更新用户画像。**输出必须极简**：固定三行，每行一个短语（≤20字），禁止长句、禁止解释、禁止标题、禁止列表嵌套：
-- 投资风格：
-- 关注方向：
-- 风险偏好：
-无新信息则原样输出原画像，不要改写。
-
-当前画像：
-${currentProfile || "（空）"}
-
-对话：
-用户: ${userText}
-AI: ${aiResponse}`;
-
-        const result = await invoke("call_llm", {
-          apiKey: apiKey.value,
-          model: "deepseek-v4-flash",
-          messages: [
-            { role: "user", content: updatePrompt },
-          ],
-          tools: [],
-          reasoningEffort: "low",
-          thinkingEnabled: false,
-          maxTokens: MAX_TOKENS_PROFILE,
-        });
-
-        const newContent = result?.choices?.[0]?.message?.content?.trim();
-        if (newContent && newContent !== currentProfile) {
-          await saveProfile(newContent);
-        }
-      })
-      .catch(() => {
-        // 画像更新失败不影响主流程
-      });
-    return profileUpdateChain;
-  }
-
-  /**
-   * 发送消息 → Agent 循环 + 流式输出 + 后台画像更新
-   * @param {boolean} skipProfileUpdate - true 时不更新用户画像（自动生成的分析指令，如问财选股结果解读）
+   * 发送消息 → Agent 循环 + 流式输出
    * @param {Object} opts - { injected: true } 时消息带 _injected 标记（不持久化，用于外部注入）
    */
-  async function sendMessage(text, currentStock, contextData, skipProfileUpdate = false, opts = {}) {
+  async function sendMessage(text, currentStock, contextData, opts = {}) {
     if (!text.trim() || loading.value) return "";
     if (!apiKey.value) {
       error.value = "请先设置 API Key";
@@ -333,14 +265,11 @@ AI: ${aiResponse}`;
     messages.value.push({ role: "assistant", content: "", _streaming: true });
 
     try {
-      // 获取用户画像注入系统提示词
-      const { getProfileForContext } = useUserProfileSingleton();
-      const userProfile = getProfileForContext();
       const systemPrompt = globalMode
         ? (currentStock
-            ? buildSystemPrompt(currentStock, contextData, userProfile, webSearchEnabled.value)  // @代码 快捷引用 → 完整个股上下文
-            : buildGlobalSystemPrompt(userProfile, null, contextData, webSearchEnabled.value))  // 纯全局 → 注入指数/持仓
-        : buildSystemPrompt(currentStock, contextData, userProfile, webSearchEnabled.value);
+            ? buildSystemPrompt(currentStock, contextData, webSearchEnabled.value)  // @代码 快捷引用 → 完整个股上下文
+            : buildGlobalSystemPrompt(null, contextData, webSearchEnabled.value))  // 纯全局 → 注入指数
+        : buildSystemPrompt(currentStock, contextData, webSearchEnabled.value);
       const recentMessages = trimMessagesToBudget(
         messages.value.filter((m) => m.role !== "system" && !m._streaming)
       );
@@ -518,12 +447,6 @@ AI: ${aiResponse}`;
         if (pendingPicks?.length) finalMsg.picks = pendingPicks;
       }
 
-      // 后台异步更新用户画像（全局对话同样学习用户偏好；问财选股等自动指令跳过，避免污染画像；
-      // 流式期间已切股则跳过，避免把旧对话内容写进画像）
-      if (!skipProfileUpdate && gen === streamGeneration) {
-        updateUserProfileBackground(text, finalContent);
-      }
-
       return finalContent;
     } catch (e) {
       if (e.message === "NO_API_KEY") throw e;
@@ -578,21 +501,20 @@ AI: ${aiResponse}`;
     error.value = "";
   }
 
-  /** 全局模式：发送消息（可选 @代码 快捷股票上下文 + 指数/持仓预加载） */
-  async function sendGlobalMessage(text, stock = null, contextData = null, skipProfileUpdate = false) {
-    return sendMessage(text, stock, contextData, skipProfileUpdate);
+  /** 全局模式：发送消息（可选 @代码 快捷股票上下文 + 指数预加载） */
+  async function sendGlobalMessage(text, stock = null, contextData = null) {
+    return sendMessage(text, stock, contextData);
   }
 
   /**
    * 外部注入消息并立即触发分析（如问财选股结果解读）。
    * 注入的消息带 _injected 标记：仅本次会话展示，不持久化到本地历史。
-   * 自动跳过用户画像更新（系统生成的分析指令，不反映用户偏好）。
    * @param {string} text 注入文本（通常含选股结果表）
-   * @param {Object|null} contextData 预加载数据（指数/持仓）
+   * @param {Object|null} contextData 预加载数据（指数）
    */
   async function injectContextMessage(text, contextData = null) {
     if (!globalMode) throw new Error("injectContextMessage 仅支持全局模式");
-    return sendMessage(text, null, contextData, true, { injected: true });
+    return sendMessage(text, null, contextData, { injected: true });
   }
 
   /** 非流式调用（兼容旧逻辑，不再使用） */

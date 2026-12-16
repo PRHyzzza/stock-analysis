@@ -19,7 +19,7 @@
 export const UP = "#e74c3c";
 export const DOWN = "#27ae60";
 
-/** 涨跌色的半透明档（成交量柱、云带、支撑阻力线） */
+/** 涨跌色的半透明档（成交量柱、云带） */
 export const UP_SOFT = "rgba(231, 76, 60, 0.4)";
 export const DOWN_SOFT = "rgba(39, 174, 96, 0.4)";
 
@@ -33,7 +33,7 @@ export const CHART_CROSSHAIR_LABEL = "#4c4c4c";
 /** 中性灰基色（成交量柱的「平盘」档、价格线等） */
 export const CHART_BORDER_BASE = "#a3a6af";
 
-/** 标记色：成本线 / 加入自选箭头等 */
+/** 标记色：加入自选箭头等 */
 export const MARKER = "#f0b429";
 
 /** 均线配色（按周期） */

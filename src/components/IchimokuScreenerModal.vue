@@ -12,7 +12,6 @@ import {
   ICHIMOKU_MIN_BARS,
   useIchimokuScreener,
 } from "../composables/useIchimokuScreener.js";
-import { usePaperAccount } from "../composables/usePaperAccount.js";
 import { fmtNum, fmtPctOrDash, trendClass } from "../utils/format.js";
 import { SCREENER_FILTER_LABELS } from "../utils/screenerFilters.js";
 
@@ -22,9 +21,6 @@ const props = defineProps({
 });
 
 const emit = defineEmits(["close", "select-stock", "add-watchlist"]);
-
-/** 模拟盘账户是单例：主窗口与这里共享同一份自选池 */
-const paper = usePaperAccount();
 
 const {
   results,
@@ -139,7 +135,7 @@ const dumpText = computed(() => {
   return `已同步 ${s.codes} 只 / ${rows}，截至 ${s.lastDate}`;
 });
 
-// ── 批量加入自选 / 模拟盘 ──────────────────────────────
+// ── 批量加入自选 ──────────────────────────────
 const selected = ref([]);
 const selectedSet = computed(() => new Set(selected.value));
 const selectedRows = computed(() => results.value.filter((r) => selectedSet.value.has(r.code)));
@@ -148,7 +144,6 @@ const batchHint = ref("");
 const watchlistSet = computed(
   () => new Set((props.watchlist || []).map((s) => s.code))
 );
-const paperSet = computed(() => new Set((paper.pool.value || []).map((p) => p.code)));
 
 const allVisibleSelected = computed(
   () => visible.value.length > 0 && visible.value.every((r) => selectedSet.value.has(r.code))
@@ -199,25 +194,6 @@ function addSelectedToWatchlist() {
     `已加入自选 ${addable.length} 只` +
     (picks.length > addable.length ? `，已在自选 ${picks.length - addable.length} 只` : "");
   selected.value = [];
-}
-
-/** 加入模拟盘自选：模拟盘单例直接写池，立即拿到实际入池数 */
-function addSelectedToPaper() {
-  const picks = selectedRows.value;
-  if (!picks.length) return;
-  const aShares = picks.filter((r) => /^\d{6}$/.test(r.code));
-  const hkSkipped = picks.length - aShares.length;
-  const existing = aShares.filter((r) => paperSet.value.has(r.code)).length;
-  const added = paper.addToPool(
-    aShares.map((r) => ({ code: r.code, name: r.name || r.code, source: "ichimoku" }))
-  );
-  const parts = [];
-  if (added.length) parts.push(`已加入模拟盘自选 ${added.length} 只`);
-  else parts.push("选中的 A 股都已在模拟盘自选");
-  if (existing) parts.push(`已在池 ${existing} 只`);
-  if (hkSkipped) parts.push(`港股 ${hkSkipped} 只不入池`);
-  batchHint.value = parts.join("，");
-  if (added.length) selected.value = [];
 }
 
 const hasResults = computed(() => results.value.length > 0);
@@ -494,14 +470,6 @@ function fmtTime(d) {
               @click="addSelectedToWatchlist"
             >
               加入自选
-            </button>
-            <button
-              type="button"
-              class="batch-btn"
-              :disabled="!selected.length"
-              @click="addSelectedToPaper"
-            >
-              加入模拟盘
             </button>
             <button
               v-if="selected.length"
@@ -840,7 +808,7 @@ function fmtTime(d) {
   flex-shrink: 0;
 }
 
-/* ── 批量加入自选 / 模拟盘 ── */
+/* ── 批量加入自选 ── */
 .batch-bar {
   display: flex;
   align-items: center;

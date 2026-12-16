@@ -170,37 +170,6 @@ pub struct ThemeItem {
     pub count: i64,
 }
 
-/// 个股所属的板块（同花顺概念 / 行业）
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct StockSectors {
-    pub code: String,        // 6 位裸码
-    pub sectors: Vec<SectorRef>,
-}
-
-/// 板块引用
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct SectorRef {
-    pub thscode: String, // 如 886042.TI
-    pub name: String,
-    pub kind: String,    // cn_concept / industry / region / tzs
-}
-
-/// 板块当日强度（快照涨幅）
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct SectorQuote {
-    pub thscode: String,
-    /// 当日涨跌幅（百分数原值，如 3.21）；快照缺该字段时为 None，不写 0
-    pub change_pct: Option<f64>,
-}
-
-/// 板块强度组合结果：板块涨幅 + 个股→板块映射
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
-pub struct SectorStrength {
-    pub fetched_at: i64,
-    pub quotes: Vec<SectorQuote>,
-    pub by_stock: Vec<StockSectors>,
-}
-
 /// 单日「日期 + 收盘/点位」序列项（用于跨市场走势对比，如恒指 vs 美元兑人民币）
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -282,7 +251,7 @@ pub struct KlineCodeInfo {
 }
 
 
-// ── 短线事件（连板天梯 / 集合竞价异动）──────────────
+// ── 短线事件（连板天梯）──────────────
 
 /// 连板梯队（近 30 个交易日）
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
@@ -309,32 +278,6 @@ pub struct LadderStock {
     pub board_num: i64,
     /// 次一交易日是否继续封板（晋级）；最近交易日没有次日参考，为 None
     pub seal_nextday: Option<bool>,
-}
-
-/// 集合竞价异动（按代码批量查询）
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
-pub struct AuctionOpportunities {
-    pub fetched_at: i64,
-    pub trade_date: String,
-    pub items: Vec<AuctionItem>,
-}
-
-/// 单条竞价异动
-#[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct AuctionItem {
-    pub code: String,
-    pub name: String,
-    /// 异动名称，如「涨停试盘」
-    pub warn_name: String,
-    /// 原始类型码（68710 等），上游新增类型时名称可能为 null
-    pub warn_type: String,
-    pub bid_price: Option<f64>,
-    /// 竞价涨幅（百分数，已从上游的小数比例 ×100）
-    pub bid_change_pct: Option<f64>,
-    pub bid_amount: Option<f64>,
-    pub prev_amount: Option<f64>,
-    /// 异动时间 HH:mm（上海时区）
-    pub at: Option<String>,
 }
 
 /// 全市场日 K dump 导入结果

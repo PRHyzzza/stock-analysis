@@ -6,9 +6,6 @@
  * 天梯来自 `get_limit_up_ladder`，晋级口径由 `utils/eventSignals.js::promotionStats` 解释。
  * 本文件只负责取数与缓存。
  *
- * 共享原因：模拟盘打分与情绪面板必须看到同一份快照，两处各拉一次会出现
- * 「同一时刻两个情绪分」且多打一遍接口。
- *
  * 缓存：情绪同一交易日 + 5 分钟；天梯 10 分钟。无 Key 时不请求，`sentimentInfo.available=false`。
  */
 import { ref, computed } from "vue";

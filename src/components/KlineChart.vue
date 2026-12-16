@@ -1,9 +1,7 @@
 <script setup>
-import { ref, computed, onMounted, onUpdated, onUnmounted, watch, nextTick } from "vue";
+import { ref, computed, onMounted, onUnmounted, watch, nextTick } from "vue";
 import { createChart, ColorType, CandlestickSeries, HistogramSeries, LineSeries, createSeriesMarkers } from "lightweight-charts";
-import { calcSupportResistance } from "../composables/useSupportResistance.js";
 import { useSettings } from "../composables/useSettings.js";
-import { usePositions } from "../composables/usePositions.js";
 import { getPeriodMeta } from "../utils/klinePeriod.js";
 import { ichimoku, ichimokuBias } from "../utils/ichimoku.js";
 import {
@@ -15,8 +13,6 @@ import {
 import { fmtNum } from "../utils/format.js";
 import DataFreshness from "./DataFreshness.vue";
 
-const { positions } = usePositions();
-
 const { state: settings } = useSettings();
 
 const props = defineProps({
@@ -24,7 +20,6 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   period: { type: String, default: "day" },
   markers: { type: Array, default: () => [] },
-  showSR: { type: Boolean, default: false },
   signalMarkers: { type: Array, default: () => [] },
   code: { type: String, default: "" },
   /** 最近一次成功获取 K 线的时间戳（ms）；0 = 未获取过 */
@@ -51,19 +46,6 @@ let signalMarkersPlugin = null;
 let highPriceLine = null;
 let lowPriceLine = null;
 
-/** 支撑/阻力线 */
-let srPriceLines = [];
-const srLevels = ref({ support: [], resistance: [] });
-
-/** 当前股票持仓成本价（未持仓时为 null） */
-const costPrice = computed(() => {
-  if (!props.code) return null;
-  const pos = positions.value.find((p) => p.code === props.code);
-  return pos && pos.buyPrice > 0 ? pos.buyPrice : null;
-});
-/** 持仓成本线引用 */
-let costPriceLine = null;
-
 /** 已 fitContent 的数据身份（首根K线日期+数量）：仅切换股票/周期时重置视图，
  *  定时刷新数据时保留用户的缩放/平移 */
 let fittedDataKey = "";
@@ -87,119 +69,6 @@ function toChartTime(dateStr) {
     return Math.floor(Date.UTC(year, month, day, h, m) / 1000);
   }
   return dateStr;
-}
-
-/** 渲染/更新持仓成本线：持仓时显示，否则移除 */
-function updateCostLine() {
-  if (!candleSeries) return;
-  const cost = costPrice.value;
-  if (cost != null) {
-    if (costPriceLine) {
-      costPriceLine.applyOptions({ price: cost });
-    } else {
-      costPriceLine = candleSeries.createPriceLine({
-        price: cost,
-        color: MARKER,
-        lineWidth: 1,
-        lineStyle: 2,
-        axisLabelVisible: true,
-        title: "成本",
-      });
-    }
-  } else if (costPriceLine) {
-    try { candleSeries.removePriceLine(costPriceLine); } catch {}
-    costPriceLine = null;
-  }
-}
-
-// 持仓变化时刷新成本线
-watch(costPrice, () => { if (candleSeries) updateCostLine(); });
-
-/** 内部状态：是否显示支撑/阻力线（由父组件通过暴露的方法控制） */
-let _srVisible = false;
-
-/** 由父组件调用：切换支撑/阻力线显示 */
-function toggleSR() {
-  _srVisible = !_srVisible;
-  // 清理旧线
-  srPriceLines.forEach((line) => { try { candleSeries?.removePriceLine(line); } catch (e) {} });
-  srPriceLines = [];
-  if (_srVisible) {
-    if (!candleSeries) {
-      nextTick(() => {
-        if (candleSeries) renderSupportResistance();
-      });
-      return;
-    }
-    renderSupportResistance();
-  }
-}
-
-/** 在更新数据后，如果 SR 已开启则重新渲染 */
-function refreshSRIfVisible() {
-  if (_srVisible && candleSeries) {
-    srPriceLines.forEach((line) => { try { candleSeries?.removePriceLine(line); } catch (e) {} });
-    srPriceLines = [];
-    renderSupportResistance();
-  }
-}
-
-defineExpose({ toggleSR });
-
-/** 响应 showSR 变化（备用方案） */
-watch(() => props.showSR, (val) => {
-  if (val !== _srVisible) {
-    toggleSR();
-  }
-}, { immediate: false, flush: 'sync' });
-
-/** 渲染支撑/阻力线到图表 */
-function renderSupportResistance() {
-  try {
-    if (!candleSeries) return;
-
-    // 移除旧的支撑/阻力线
-    srPriceLines.forEach((line) => { try { candleSeries?.removePriceLine(line); } catch (e) {} });
-    srPriceLines = [];
-
-    const { support, resistance } = srLevels.value;
-
-    // 创建阻力线 (红色系)
-    resistance.forEach((r, i) => {
-      // 线条数 ≥6 时 1-i*0.2 会变成负数（非法 rgba），下限 0.15 保证可见
-      const opacity = Math.max(0.15, 1 - i * 0.2);
-      const label = r.fib ? `阻力(${(r.fib * 100).toFixed(0)}%)` : `阻力${i + 1}`;
-      srPriceLines.push(
-        candleSeries.createPriceLine({
-          price: r.price,
-          color: fadeColor(UP, opacity),
-          lineWidth: 1,
-          lineStyle: 2,
-          axisLabelVisible: true,
-          title: label,
-        })
-      );
-    });
-
-    // 创建支撑线 (绿色系)
-    support.forEach((s, i) => {
-      // 线条数 ≥6 时 1-i*0.2 会变成负数（非法 rgba），下限 0.15 保证可见
-      const opacity = Math.max(0.15, 1 - i * 0.2);
-      const label = s.fib ? `支撑(${(s.fib * 100).toFixed(0)}%)` : `支撑${i + 1}`;
-      srPriceLines.push(
-        candleSeries.createPriceLine({
-          price: s.price,
-          color: fadeColor(DOWN, opacity),
-          lineWidth: 1,
-          lineStyle: 2,
-          axisLabelVisible: true,
-          title: label,
-        })
-      );
-    });
-  } catch (_err) {
-    // 忽略渲染错误
-  }
 }
 
 /** 均线系列 — 由设置控制周期；配色统一取 utils/chartTheme.js */
@@ -530,11 +399,6 @@ function updateChartData(newData) {
     if (lowPriceLine) { try { candleSeries?.removePriceLine(lowPriceLine); } catch {} lowPriceLine = null; }
   }
 
-  // 支撑与阻力 — 保存数据，数据更新后重新渲染
-  const { support, resistance } = calcSupportResistance(candleData);
-  srLevels.value = { support, resistance };
-  refreshSRIfVisible();
-
   // 更新均线数据（按需动态创建/移除 series）
   const latestValues = {};
   const currentPeriods = new Set(activeMaPeriods.value);
@@ -603,9 +467,6 @@ function updateChartData(newData) {
     }
   }
 
-  // 渲染持仓成本线
-  updateCostLine();
-
   // 一目均衡表叠加（开启时）
   if (showIchimoku.value) updateIchimoku(newData);
 
@@ -638,14 +499,11 @@ watch(
       // 切换到无数据股票：清空旧图表，避免残留上一只股票的内容
       candleSeries.setData([]);
       if (volumeSeries) volumeSeries.setData([]);
-      [highPriceLine, lowPriceLine, costPriceLine].forEach((l) => {
+      [highPriceLine, lowPriceLine].forEach((l) => {
         if (l) { try { candleSeries.removePriceLine(l); } catch (e) {} }
       });
       highPriceLine = null;
       lowPriceLine = null;
-      costPriceLine = null;
-      srPriceLines.forEach((line) => { try { candleSeries.removePriceLine(line); } catch (e) {} });
-      srPriceLines = [];
       Object.keys(maSeries).forEach((k) => {
         try { chart?.removeSeries(maSeries[k]); } catch (e) {}
         delete maSeries[k];
@@ -716,17 +574,6 @@ onMounted(() => {
   });
 });
 
-/** 备份：每次组件更新后检查是否需要渲染 SR 线 */
-onUpdated(() => {
-  if (!candleSeries) return;
-  if (_srVisible && srPriceLines.length === 0) {
-    renderSupportResistance();
-  } else if (!_srVisible && srPriceLines.length > 0) {
-    srPriceLines.forEach((line) => { try { candleSeries?.removePriceLine(line); } catch (e) {} });
-    srPriceLines = [];
-  }
-});
-
 onUnmounted(() => {
   if (chart) {
     clearIchimoku();
@@ -739,8 +586,6 @@ onUnmounted(() => {
     signalMarkersPlugin = null;
     highPriceLine = null;
     lowPriceLine = null;
-    srPriceLines = [];
-    costPriceLine = null;
     Object.keys(maSeries).forEach((k) => delete maSeries[k]);
   }
 });

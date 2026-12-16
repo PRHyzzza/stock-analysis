@@ -8,8 +8,7 @@
 /// - 热榜 `/api/a-share/special-data/hot-stock-list`：官方榜单，替代抓 10jqka 页面
 /// - 短线情绪 `/api/a-share/special-data/limit-up-statistics` + `limit-up-pool` + `limit-down-pool`：
 ///   封板率 / 涨跌停家数 / 连板高度 / 涨停原因题材词频（超短线唯一可用的「环境温度」）
-/// - 题材强度 `/api/a-share-index/constituents/ths-index-list-by-stock` + 板块快照：
-///   个股所属概念/行业 + 板块当日涨幅
+/// - 连板天梯 `/api/a-share/special-data/limit-up-ladder`：近 30 交易日连板梯队
 /// - 交易日历见 `calendar.rs`（同一个 Key）
 ///
 /// 刻意**不做**的（官方能力不足或明确不对外，替换会降级）：
@@ -23,9 +22,8 @@
 /// - `KlineItem.turnover`：恒为 0（腾讯日 K 无该字段，全项目按 `volume×close` 兜底，不在此处悄悄改成元）
 /// - 失败一律返回可读中文错误，调用方负责降级到腾讯
 use crate::types::{
-    AuctionItem, AuctionOpportunities, BoardLevelItem, HotListData, HotStockItem, KlineItem,
-    LadderDay, LadderStock, LimitUpLadder, MarketSentiment, SearchResult, SectorQuote, SectorRef,
-    SectorStrength, StockSectors, ThemeItem,
+    BoardLevelItem, HotListData, HotStockItem, KlineItem, LadderDay, LadderStock, LimitUpLadder,
+    MarketSentiment, SearchResult, ThemeItem,
 };
 use serde_json::Value;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -586,133 +584,9 @@ pub async fn fetch_market_sentiment(
     Ok(parse_sentiment(&stats, &pool_items, limit_down))
 }
 
-/// 拉取「个股 → 所属板块」+ 板块当日涨幅
-///
-/// 短线看的是**题材**：同样一根阳线，来自当日最强的概念还是来自没人看的行业，含义完全不同。
-/// 板块涨幅拿不到时只丢 quotes，个股映射照样返回（前端据此仍能显示所属题材，只是没有强度）。
-pub async fn fetch_sector_strength(
-    codes: &[String],
-    api_key: &str,
-) -> Result<SectorStrength, String> {
-    let mut thscodes: Vec<String> = Vec::new();
-    for code in codes.iter().take(100) {
-        if let Some(t) = to_thscode(code) {
-            thscodes.push(t);
-        }
-    }
-    if thscodes.is_empty() {
-        return Ok(SectorStrength {
-            fetched_at: now_ms(),
-            ..Default::default()
-        });
-    }
-
-    // thscode 只含数字与点，逗号是接口约定分隔符，不做百分号编码
-    let data = fetch_data(
-        &format!(
-            "/api/a-share-index/constituents/ths-index-list-by-stock?thscode={}",
-            thscodes.join(",")
-        ),
-        api_key,
-        "个股板块",
-    )
-    .await?;
-
-    let mut by_stock: Vec<StockSectors> = Vec::new();
-    for it in data["item"].as_array().cloned().unwrap_or_default() {
-        let thscode = it["thscode"].as_str().unwrap_or("");
-        if thscode.is_empty() {
-            continue;
-        }
-        // 接口不传 type 时返回全部四类（概念/行业/地域/特色）。地域与特色指数对短线判断没意义，
-        // 只留行业 + 概念。行业通常 1 个、概念可达十来个，所以两者分开截断，
-        // 否则按返回顺序 take(N) 会把排在后面的行业整个截掉。
-        let all: Vec<SectorRef> = it["index_list"]
-            .as_array()
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|s| {
-                        Some(SectorRef {
-                            thscode: s["thscode"].as_str()?.to_string(),
-                            name: s["name"].as_str().unwrap_or("").to_string(),
-                            kind: s["type"].as_str().unwrap_or("").to_string(),
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-
-        let mut picked: Vec<SectorRef> = all
-            .iter()
-            .filter(|s| s.kind == "industry")
-            .cloned()
-            .collect();
-        let mut concept_n = 0usize;
-        for s in all.iter().filter(|s| s.kind == "cn_concept") {
-            if concept_n >= 5 {
-                break;
-            }
-            picked.push(s.clone());
-            concept_n += 1;
-        }
-
-        by_stock.push(StockSectors {
-            code: ticker_of(thscode).to_string(),
-            sectors: picked,
-        });
-    }
-
-    // 板块去重后分批查快照：URL 长度有限，且单批失败不影响其它批
-    let mut uniq: Vec<String> = Vec::new();
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    for s in by_stock.iter().flat_map(|x| x.sectors.iter()) {
-        if seen.insert(s.thscode.clone()) {
-            uniq.push(s.thscode.clone());
-        }
-    }
-    // 自选池通常 10–20 只，80 个板块足够覆盖；超出的部分只丢「强度」不丢映射
-    uniq.truncate(80);
-
-    let mut quotes: Vec<SectorQuote> = Vec::new();
-    for chunk in uniq.chunks(20) {
-        let path = format!(
-            "/api/a-share-index/prices/snapshot?thscodes={}",
-            chunk.join(",")
-        );
-        match fetch_data(&path, api_key, "板块快照").await {
-            Ok(d) => {
-                for it in d["item"].as_array().cloned().unwrap_or_default() {
-                    if let Some(ts) = it["thscode"].as_str() {
-                        quotes.push(SectorQuote {
-                            thscode: ts.to_string(),
-                            change_pct: it["price_change_ratio_pct"].as_f64(),
-                        });
-                    }
-                }
-            }
-            // 单批失败不影响其余批次，也不影响个股映射
-            Err(e) => eprintln!("[fuyao] 板块快照降级: {e}"),
-        }
-    }
-
-    Ok(SectorStrength {
-        fetched_at: now_ms(),
-        quotes,
-        by_stock,
-    })
-}
-
-// ── 短线事件：连板天梯 / 集合竞价异动 ──────────────────
+// ── 短线事件：连板天梯 ──────────────────
 //
-// 为什么补这两个：日 K 因子与短期收益基本无关（IC ≈ -0.04，见 §7.35 实测），
-// 真正带信息量的是**事件**——连板晋级和二板接力是短线情绪最直接的可观察量。
-
-/// 毫秒戳 → 上海时区 `HH:mm`
-fn hhmm_from_ms(ms: i64) -> String {
-    let secs = (ms + 8 * 3_600_000).div_euclid(1000);
-    let day = secs.rem_euclid(86_400);
-    format!("{:02}:{:02}", day / 3600, (day % 3600) / 60)
-}
+// 日 K 因子与短期收益基本无关，真正带信息量的是**事件**——连板晋级和二板接力是短线情绪最直接的可观察量。
 
 /// 连板天梯的固定六档（上游缺档会补空数组）
 const LADDER_KEYS: [&str; 6] = [
@@ -779,63 +653,6 @@ pub async fn fetch_limit_up_ladder(api_key: &str) -> Result<LimitUpLadder, Strin
     )
     .await?;
     Ok(parse_ladder(&data))
-}
-
-/// 解析集合竞价异动（纯函数）
-///
-/// 上游 `bid_change_ratio` 是**小数比例**（0.03 = 3%），这里统一 ×100 成百分数，
-/// 避免下游一半地方乘 100、一半地方不乘。
-fn parse_auction(data: &Value) -> AuctionOpportunities {
-    let items = data["item"]
-        .as_array()
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|it| {
-                    let ticker = it["ticker"].as_str()?.trim();
-                    if ticker.len() != 6 {
-                        return None;
-                    }
-                    Some(AuctionItem {
-                        code: ticker.to_string(),
-                        name: it["name"].as_str().unwrap_or("").to_string(),
-                        warn_name: it["warn_name"].as_str().unwrap_or("").to_string(),
-                        warn_type: it["warn_type"].as_str().unwrap_or("").to_string(),
-                        bid_price: it["bid_price"].as_f64(),
-                        bid_change_pct: it["bid_change_ratio"].as_f64().map(|v| v * 100.0),
-                        bid_amount: it["bid_amount"].as_f64(),
-                        prev_amount: it["previous_amount"].as_f64(),
-                        at: it["warn_timestamp"].as_i64().map(hhmm_from_ms),
-                    })
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-
-    AuctionOpportunities {
-        fetched_at: data["timestamp"].as_i64().unwrap_or_else(now_ms),
-        trade_date: data["trade_date"].as_str().unwrap_or("").to_string(),
-        items,
-    }
-}
-
-/// 查询一批股票的集合竞价异动（接口单次最多 50 个代码、每页最多 20 条）
-pub async fn fetch_auction_opportunities(
-    codes: &[String],
-    date: Option<&str>,
-    api_key: &str,
-) -> Result<AuctionOpportunities, String> {
-    let thscodes: Vec<String> = codes.iter().take(50).filter_map(|c| to_thscode(c)).collect();
-    let mut path = String::from(
-        "/api/a-share/special-data/auction-stock-opportunities?market=a_share&page=1&size=20&sort_by=warn_time&sort_order=desc",
-    );
-    if let Some(d) = date.map(str::trim).filter(|d| !d.is_empty()) {
-        path.push_str(&format!("&date={}", d));
-    }
-    if !thscodes.is_empty() {
-        path.push_str(&format!("&thscodes={}", thscodes.join(",")));
-    }
-    let data = fetch_data(&path, api_key, "竞价异动").await?;
-    Ok(parse_auction(&data))
 }
 
 #[cfg(test)]
@@ -1056,16 +873,6 @@ mod tests {
     }
 
     #[test]
-    fn 毫秒转时分按东八区() {
-        // 2026-11-05 09:25:00 +08:00
-        assert_eq!(hhmm_from_ms(1_793_841_900_000), "09:25");
-        // 同一天 14:56
-        assert_eq!(hhmm_from_ms(1_793_841_900_000 + 5 * 3_600_000 + 31 * 60_000), "14:56");
-        // 跨日边界：UTC 16:00 = 东八区次日 00:00
-        assert_eq!(hhmm_from_ms(1_793_808_000_000), "00:00");
-    }
-
-    #[test]
     fn 解析连板天梯保留空板位与未定次日() {
         let data = json!({
             "timestamp": 1793848495963i64,
@@ -1100,33 +907,5 @@ mod tests {
         // 七板以上也要收集进来
         let top = l.days[1].stocks.iter().find(|s| s.board_num == 8).unwrap();
         assert_eq!(top.code, "603598");
-    }
-
-    #[test]
-    fn 解析竞价异动把小数比例转成百分数() {
-        let data = json!({
-            "timestamp": 1791957420099i64,
-            "trade_date": "2026-10-12",
-            "item": [
-                {
-                    "thscode": "603190.SH", "ticker": "603190", "name": "亚通精工",
-                    "warn_type": "68710", "warn_name": "涨停试盘",
-                    "warn_timestamp": 1791767895000i64,
-                    "bid_price": 16.03, "bid_change_ratio": 0.032, "bid_amount": 137858,
-                    "previous_amount": 29087826
-                },
-                {"ticker": "abc", "name": "非法代码"},
-                {"ticker": "000001", "name": "平安银行", "warn_type": "68711", "warn_name": null, "bid_change_ratio": null}
-            ]
-        });
-        let a = parse_auction(&data);
-        assert_eq!(a.trade_date, "2026-10-12");
-        assert_eq!(a.items.len(), 2, "非法代码要丢掉");
-        assert_eq!(a.items[0].bid_change_pct, Some(3.2));
-        assert_eq!(a.items[0].warn_name, "涨停试盘");
-        assert!(a.items[0].at.is_some());
-        // 缺失的涨幅保留 None，不写 0
-        assert_eq!(a.items[1].bid_change_pct, None);
-        assert_eq!(a.items[1].warn_name, "");
     }
 }

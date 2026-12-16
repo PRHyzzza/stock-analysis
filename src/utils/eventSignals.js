@@ -1,15 +1,12 @@
 /**
  * eventSignals — 短线事件口径（**纯函数**）
  *
- * 为什么单独成一模块：`paperScore` 的日 K 因子与短期收益的 IC 只有 -0.04（2026-11 实测，
- * 见 §7.35），继续调权重没有意义。真正带信息量的是**事件**：
- * 连板能不能晋级、竞价有没有异动。这两个量都能被直接统计和证伪，不依赖「因子强度」这种间接代理。
+ * 连板能不能晋级是短线情绪最直接的可观察量之一，可被直接统计和证伪。
  *
  * 口径约束（必须原样体现在 UI 上）：
  * - 晋级率只统计**已有次日结果**的样本（`seal_nextday != null`）。最近一个交易日的票
  *   还没有「次日」，把它们当成「没晋级」会把晋级率系统性压低估。
  * - 样本 < `minSamples` 时标 `reliable: false`，不允许据此下结论。
- * - 竞价涨幅缺失（`bid_change_pct == null`）不得当 0% 展示，要显示 `--`。
  *
  * 这里只做统计与展示口径，不产生任何交易指令。
  */
@@ -86,55 +83,6 @@ export function promotionStats(days, opts = {}) {
     oldestDate,
     totalSamples: levels.reduce((sum, b) => sum + b.samples, 0),
   };
-}
-
-/**
- * 竞价异动按代码归组
- *
- * 一只票可能同时命中多种异动（涨停试盘 + 大单买入…），这里保留全部，
- * 并挑出「最强」的一条给列表展示（按竞价涨幅绝对值，同幅度取更早的）。
- *
- * @param {Array} items `get_auction_opportunities` 的 items
- * @returns {Map<string, { all: Array, primary: object }>}
- */
-export function auctionFlagsOf(items) {
-  const grouped = new Map();
-  for (const it of Array.isArray(items) ? items : []) {
-    const code = String(it?.code ?? "").trim();
-    if (!code) continue;
-    if (!grouped.has(code)) grouped.set(code, []);
-    grouped.get(code).push(it);
-  }
-
-  const out = new Map();
-  for (const [code, list] of grouped) {
-    const sorted = list.slice().sort((a, b) => {
-      const av = Math.abs(Number(a.bid_change_pct) || 0);
-      const bv = Math.abs(Number(b.bid_change_pct) || 0);
-      if (bv !== av) return bv - av;
-      return String(a.at || "").localeCompare(String(b.at || ""));
-    });
-    out.set(code, { all: list, primary: sorted[0] });
-  }
-  return out;
-}
-
-/**
- * 竞价异动 → 一句话（tooltip 用）
- *
- * 格式固定为「异动名（竞价 X%）时间」。实测里存在「急速下跌 +1.78%」这种组合
- * （异动类型说的是分时走势，竞价涨幅是另一个量），不加括号和「竞价」二字会被读成
- * 「跌了 +1.78%」这种自相矛盾的表述。
- */
-export function describeAuction(entry) {
-  const p = entry?.primary || entry;
-  if (!p) return "";
-  const name = p.warn_name || p.warn_type || "竞价异动";
-  const pct =
-    p.bid_change_pct == null || !Number.isFinite(Number(p.bid_change_pct))
-      ? "--"
-      : `${Number(p.bid_change_pct) > 0 ? "+" : ""}${Number(p.bid_change_pct).toFixed(2)}%`;
-  return `${name}（竞价 ${pct}${p.at ? `，${p.at}` : ""}）`;
 }
 
 /**

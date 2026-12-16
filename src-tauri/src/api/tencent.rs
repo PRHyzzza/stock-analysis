@@ -823,33 +823,6 @@ pub async fn fetch_intraday_data(code: &str) -> Result<IntradayData, String> {
     Ok(IntradayData { items, pre_close, date })
 }
 
-/// 获取港元兑人民币汇率（来自 Frankfurter API，免费无需 Key）
-/// GET https://api.frankfurter.app/latest?from=HKD&to=CNY
-/// 返回 1 港元 = x 人民币
-pub async fn fetch_fx_rate() -> Result<f64, String> {
-    let client = super::build_http_client()?;
-    let url = "https://api.frankfurter.app/latest?from=HKD&to=CNY";
-
-    let resp = client
-        .get(url)
-        .send()
-        .await
-        .map_err(|e| format!("请求汇率失败: {}", e))?;
-
-    let data = super::read_json(resp, "汇率").await?;
-
-    let rate = data
-        .get("rates")
-        .and_then(|r| r.get("CNY"))
-        .and_then(|v| v.as_f64())
-        .ok_or_else(|| "汇率数据中未找到 CNY".to_string())?;
-
-    if rate <= 0.0 {
-        return Err("汇率解析为零".to_string());
-    }
-    Ok(rate)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

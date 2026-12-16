@@ -36,8 +36,6 @@ const props = defineProps({
   klineStale: { type: Boolean, default: false },
   intradayFetchedAt: { type: Number, default: 0 },
   intradayStale: { type: Boolean, default: false },
-  // 当前股票是否在模拟盘自选（由父组件从单例池计算后传入）
-  inPaperPool: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
@@ -47,7 +45,6 @@ const emit = defineEmits([
   "open-ai-modal",
   "open-chip-modal",
   "open-backtest-modal",
-  "toggle-paper-pool",
   "load-intraday",
   "retry-quote",
   "retry-kline",
@@ -55,8 +52,6 @@ const emit = defineEmits([
 ]);
 
 const chartMode = ref("intraday"); // "kline" | "intraday"
-const showSR = ref(false);
-const klineChartRef = ref(null);
 
 /** 均线提醒配置（合并弹窗「均线提醒」Tab 用） */
 const { getConfig: getMaConfig } = useMaAlerts();
@@ -112,11 +107,6 @@ watch(
   },
   { immediate: true, deep: false }
 );
-
-function handleToggleSR() {
-  showSR.value = !showSR.value;
-  klineChartRef.value?.toggleSR();
-}
 
 function switchChartMode(mode) {
   if (mode === chartMode.value) return;
@@ -216,12 +206,10 @@ const sinceAddedPct = computed(() => {
       <!-- K 线图 -->
       <div v-show="chartMode === 'kline'" class="kline-flex-wrap">
         <KlineChart
-          ref="klineChartRef"
           :data="klineData"
           :loading="klineLoading"
           :period="klinePeriod"
           :markers="watchlistMarkers"
-          :show-sr="showSR"
           :code="selectedStock?.code ?? ''"
           :fetched-at="klineFetchedAt"
           :stale="klineStale"
@@ -268,18 +256,14 @@ const sinceAddedPct = computed(() => {
       <!-- 操作按钮栏 -->
       <DetailActionBar
         :is-hk="isHK"
-        :show-sr="showSR"
         :alert-count="alertCount"
         :selected-stock="selectedStock"
         :in-watchlist="selectedStock && isInWatchlist(selectedStock.code)"
-        :in-paper-pool="inPaperPool"
         @open-tech-modal="emit('open-tech-modal')"
-        @toggle-sr="handleToggleSR"
         @open-chip-modal="emit('open-chip-modal')"
         @open-money-flow="showMoneyFlowModal = true"
         @open-alerts="showAlertsModal = true"
         @open-backtest-modal="emit('open-backtest-modal')"
-        @toggle-paper-pool="emit('toggle-paper-pool', $event)"
         @open-ai-modal="emit('open-ai-modal')"
         @toggle-watchlist="emit('toggle-watchlist', $event)"
       />

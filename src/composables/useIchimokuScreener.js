@@ -284,7 +284,7 @@ export function useIchimokuScreener() {
 
   /**
    * 扫描本地历史库（零网络）
-   * @param {{nameMap?: object}} [options] 名称兜底（自选股/持仓里已有名称时免拉行情）
+   * @param {{nameMap?: object}} [options] 名称兜底（自选股里已有名称时免拉行情）
    */
   async function scanDb(options = {}) {
     if (scanning.value) return;

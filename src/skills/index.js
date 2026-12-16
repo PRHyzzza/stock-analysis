@@ -12,7 +12,6 @@ import WebSearch from "./WebSearch.js";
 import Intraday from "./Intraday.js";
 import MarketOverview from "./MarketOverview.js";
 import StockSearch from "./StockSearch.js";
-import UserContext from "./UserContext.js";
 import IwencaiSelect from "./IwencaiSelect.js";
 import StockPicks from "./StockPicks.js";
 
@@ -26,7 +25,6 @@ const SKILLS = [
   Intraday,
   MarketOverview,
   StockSearch,
-  UserContext,
   IwencaiSelect,
   StockPicks,
 ];

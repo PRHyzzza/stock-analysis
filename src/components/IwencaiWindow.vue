@@ -7,7 +7,7 @@
  * → 调用 Rust get_iwencai_robot → 渲染结果表格。
  * 点击结果行 → 发送 iwencai-select-stock 事件给主窗口联动选中并聚焦，随后关闭自身。
  */
-import { ref, computed, reactive, watch, onMounted, nextTick } from "vue";
+import { ref, computed, reactive, onMounted, nextTick } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { emit } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
@@ -15,10 +15,7 @@ import {
   useIwencaiRobot,
   normalizeIwencaiResult,
   parseIwencaiCode,
-  pickPaperPoolCandidates,
 } from "../composables/useIwencaiRobot";
-import { useUserProfileSingleton } from "../composables/useUserProfile";
-import { usePaperAccount } from "../composables/usePaperAccount.js";
 
 const appWindow = getCurrentWindow();
 
@@ -166,7 +163,7 @@ function cleanOptimizedQuery(text) {
   return t;
 }
 
-/** "✨ AI 优化"：理解输入框内容的目的 + 结合用户画像风格，改写/补全为更专业的问财查询 */
+/** "✨ AI 优化"：理解输入框内容的目的，改写/补全为更专业的问财查询 */
 async function optimizeQuery() {
   const raw = question.value.trim();
   if (!raw || aiOptimizing.value) return;
@@ -180,22 +177,16 @@ async function optimizeQuery() {
   aiOptimizing.value = true;
   aiHint.value = "";
   try {
-    // 读取用户画像（投资风格/关注方向/风险偏好）
-    const { loadProfile, getProfileForContext } = useUserProfileSingleton();
-    await loadProfile().catch(() => {});
-    const profile = getProfileForContext() || "（未设置）";
-
     const model = safeGet("stock-analysis-ai-model") || "deepseek-v4-flash";
     const prompt =
-      `你是问财选股查询优化助手。用户输入了选股条件，请理解他的意图，结合用户画像中的投资风格，` +
+      `你是问财选股查询优化助手。用户输入了选股条件，请理解他的意图，` +
       `把条件改写为更专业、更完整的问财查询语句。\n\n` +
       `规则：\n` +
       `1. 只输出 JSON：{"query": "优化后的查询语句"}，不要输出任何其他内容、解释或 Markdown。\n` +
       `2. 条件之间用分号「;」分隔；用「大于/小于/不低于/不高于/等于」等明确表述。\n` +
       `3. 市值/成交额等带单位（亿/万），如「总市值大于100亿」。\n` +
-      `4. 保留用户明确指定的条件；可结合画像风格补充常见维度（如换手率、量比、涨幅、市值区间、市盈率等），` +
+      `4. 保留用户明确指定的条件；可补充常见维度（如换手率、量比、涨幅、市值区间、市盈率等），` +
       `但不要偏离用户意图，不要添加用户明确排除的内容。\n\n` +
-      `用户画像：\n${profile}\n\n` +
       `用户输入：\n${raw}`;
 
     const result = await invoke("call_llm", {
@@ -216,7 +207,7 @@ async function optimizeQuery() {
     }
 
     question.value = optimized;
-    aiHint.value = "✅ 已按你的风格优化查询并开始搜索";
+    aiHint.value = "✅ 已优化查询并开始搜索";
     doSearch();
   } catch (e) {
     aiHint.value = `AI 优化失败: ${e?.message || e}`;
@@ -274,110 +265,6 @@ function onAddWatchlist(row) {
   starred.add(parsed.code);
 }
 
-// ── 模拟盘自选 ──────────────────────────────────────
-// 本窗口与主窗口共用同一个 localStorage key（stock-analysis-paper-pool），
-// 直接写池即可，主窗口打开模拟盘面板时会 reloadPool() 同步。
-const paper = usePaperAccount();
-/** 本窗口会话内已加入模拟盘的代码集合（防重复加；初值取磁盘上已有的池） */
-const inPaperPool = reactive(new Set((paper.pool.value || []).map((p) => p.code)));
-/** 一次性提示文案（加池结果） */
-const paperHint = ref("");
-
-function markPaperHint(text) {
-  paperHint.value = text;
-  window.setTimeout(() => {
-    if (paperHint.value === text) paperHint.value = "";
-  }, 2600);
-}
-
-/** 行内「模拟盘」→ 单只加入选股池 */
-function onAddPaper(row) {
-  const parsed = parseIwencaiCode(row);
-  if (!parsed) return;
-  if (parsed.market !== "SH" && parsed.market !== "SZ" && parsed.market !== "BJ") {
-    markPaperHint("模拟盘只做 A 股（沪深北），港股不入池");
-    return;
-  }
-  if (inPaperPool.has(parsed.code)) return;
-  const name = String(row["股票简称"] ?? "");
-  const added = paper.addToPool([{ code: parsed.code, name, source: "iwencai" }]);
-  for (const a of added) inPaperPool.add(a.code);
-  if (added.length) markPaperHint(`已加入模拟盘自选：${name || parsed.code}`);
-}
-
-/** 整批加入（当前页所有行）→ 一次写池 */
-function onAddPaperBatch() {
-  const candidates = [];
-  for (const row of localRows.value) {
-    const parsed = parseIwencaiCode(row);
-    if (!parsed) continue;
-    if (parsed.market !== "SH" && parsed.market !== "SZ" && parsed.market !== "BJ") continue;
-    if (inPaperPool.has(parsed.code)) continue;
-    candidates.push({
-      code: parsed.code,
-      name: String(row["股票简称"] ?? ""),
-      source: "iwencai",
-    });
-  }
-  if (!candidates.length) {
-    markPaperHint("本页标的都已在模拟盘自选中");
-    return;
-  }
-  const added = paper.addToPool(candidates);
-  for (const a of added) inPaperPool.add(a.code);
-  markPaperHint(`已加入模拟盘自选 ${added.length} 只（池内共 ${paper.pool.value.length} 只）`);
-}
-
-// ── 覆盖模拟盘自选 ────────────────────────────────────
-// 语义：把**本次查询的全部结果**（不只当前页）写进模拟盘自选，并清掉原有池。
-// 会删用户已有数据，所以必须两段式确认 + 明确告知会清空多少只。
-const paperOverwriteConfirm = ref(false);
-
-/** 本次查询全部结果里的 A 股（去重；港股不参与，模拟盘只做沪深北） */
-const paperCandidates = computed(() => pickPaperPoolCandidates(normalized.value.rows));
-
-function cancelPaperOverwrite() {
-  paperOverwriteConfirm.value = false;
-}
-
-/** 覆盖模拟盘自选：第一次点转确认态，第二次才真正写盘 */
-function requestPaperOverwrite() {
-  const list = paperCandidates.value;
-  if (!list.length) {
-    markPaperHint("本次结果里没有可入池的 A 股（模拟盘只做沪深北 6 位代码）");
-    return;
-  }
-  if (!paperOverwriteConfirm.value) {
-    // 跨窗口：主窗口可能刚改过池，先重读再报数，避免拿过期数字骗人
-    const before = paper.reloadPool();
-    paperOverwriteConfirm.value = true;
-    markPaperHint(
-      `覆盖会清空现有 ${before} 只、换成这 ${list.length} 只（含未显示的其他页）；再点一次确认`
-    );
-    return;
-  }
-  const res = paper.replacePool(list);
-  inPaperPool.clear();
-  for (const p of paper.pool.value) inPaperPool.add(p.code);
-  paperOverwriteConfirm.value = false;
-  markPaperHint(
-    (res.before > 0
-      ? `已覆盖模拟盘自选：${res.total} 只（原 ${res.before} 只已移除）`
-      : `已把 ${res.total} 只写入模拟盘自选`) + "；主窗口下次打开模拟盘面板即可看到"
-  );
-}
-
-/** 5 秒不点第二次自动取消，避免误触留着红色的确认按钮 */
-watch(paperOverwriteConfirm, (v) => {
-  if (!v) return;
-  window.setTimeout(() => {
-    if (paperOverwriteConfirm.value) paperOverwriteConfirm.value = false;
-  }, 5000);
-});
-
-/** 重新查询时退出确认态（结果变了，确认的前提也就变了） */
-watch(question, () => cancelPaperOverwrite());
-
 /** 单元格显示：空值 → --；数值列按列类型/单位格式化（长小数、大数读起来更直观） */function cellText(v, col) {
   if (v === null || v === undefined || v === "") return "--";
   if (col?.type === "DOUBLE" || typeof v === "number") {
@@ -410,7 +297,7 @@ function isNumCol(col) {
         <button
           class="ai-optimize-btn"
           :disabled="!question.trim() || aiOptimizing"
-          :title="question.trim() ? 'AI 根据你的输入意图和画像风格优化选股条件' : '输入选股条件后才能优化'"
+          :title="question.trim() ? 'AI 根据你的输入意图优化选股条件' : '输入选股条件后才能优化'"
           @click="optimizeQuery"
         >
           <span v-if="aiOptimizing" class="ai-opt-spinner"></span>
@@ -503,35 +390,8 @@ function isNumCol(col) {
               </svg>
               {{ aiSent ? "✓ 已发送 AI 分析" : "AI 分析这批股票" }}
             </button>
-            <button
-              class="meta-btn paper-batch-btn"
-              :disabled="!normalized.rows.length"
-              title="把本页所有 A 股加入模拟盘自选（不清空已有池；主窗口「模拟盘」面板可从这里快速下单）"
-              @click="onAddPaperBatch"
-            >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                <rect x="1.8" y="8.6" width="2.6" height="5" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-                <rect x="6" y="5.4" width="2.6" height="8.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-                <rect x="10.2" y="2.4" width="2.6" height="11.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-              </svg>
-              本页加入模拟盘
-            </button>
-            <button
-              class="meta-btn paper-replace-btn"
-              :class="{ confirming: paperOverwriteConfirm }"
-              :disabled="!normalized.rows.length"
-              :title="`用本次全部 ${paperCandidates.length} 只 A 股覆盖模拟盘自选（会先清空原有自选池，需两次点击确认）`"
-              @click="requestPaperOverwrite"
-            >
-              <svg width="13" height="13" viewBox="0 0 16 16" fill="none">
-                <path d="M13.2 6.4A5.4 5.4 0 0 0 3.6 4.2M2.8 9.6A5.4 5.4 0 0 0 12.4 11.8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-                <path d="M13.4 2.6v3.9h-3.9M2.6 13.4V9.5h3.9" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-              {{ paperOverwriteConfirm ? `确认覆盖 ${paperCandidates.length} 只` : "覆盖模拟盘自选" }}
-            </button>
           </div>
         </div>
-        <div v-if="paperHint" class="paper-hint-line">{{ paperHint }}</div>
         <div class="result-table-wrap">
           <table class="result-table">
             <thead>
@@ -566,13 +426,6 @@ function isNumCol(col) {
                     :class="{ added: starred.has(rowCode(row)) }"
                     @click.stop="onAddWatchlist(row)"
                   >{{ starred.has(rowCode(row)) ? "✓ 已加" : "★ 自选" }}</button>
-                  <button
-                    class="star-btn paper-btn"
-                    :class="{ added: inPaperPool.has(rowCode(row)) }"
-                    :disabled="inPaperPool.has(rowCode(row))"
-                    title="加入模拟盘自选（A 股，主窗口「模拟盘」面板可从这里快速下单）"
-                    @click.stop="onAddPaper(row)"
-                  >{{ inPaperPool.has(rowCode(row)) ? "✓ 已入池" : "模拟盘" }}</button>
                 </td>
               </tr>
               <tr v-if="!localRows.length">
@@ -1061,36 +914,6 @@ function isNumCol(col) {
   color: var(--green);
 }
 
-/* 危险操作：覆盖会先清空原有自选池，默认红描边，确认态实心 */
-.paper-replace-btn {
-  border-color: var(--danger-edge);
-  color: var(--danger-ink);
-}
-.paper-replace-btn:hover:not(:disabled) {
-  border-color: var(--danger-ink);
-  background: var(--danger-wash);
-  color: var(--danger-ink);
-}
-.paper-replace-btn.confirming,
-.paper-replace-btn.confirming:hover:not(:disabled) {
-  border-color: var(--danger-ink);
-  background: var(--danger-ink);
-  color: var(--white);
-  font-weight: 600;
-}
-
-/* 加池/覆盖结果提示：独占一行，不挤按钮 */
-.paper-hint-line {
-  margin: -4px 0 10px;
-  padding: 7px 12px;
-  border-radius: var(--radius-xs);
-  background: var(--apricot-wash);
-  color: var(--rust);
-  font-size: 12px;
-  line-height: 1.5;
-  flex-shrink: 0;
-}
-
 .result-table-wrap {
   flex: 1;
   overflow: auto;
@@ -1240,14 +1063,6 @@ function isNumCol(col) {
   border-color: var(--success-edge);
   color: var(--green);
   background: var(--success-wash);
-  cursor: default;
-}
-
-/* 行内「模拟盘」按钮：与「★ 自选」并排，间距 6px */
-.paper-btn {
-  margin-left: 6px;
-}
-.paper-btn:disabled {
   cursor: default;
 }
 

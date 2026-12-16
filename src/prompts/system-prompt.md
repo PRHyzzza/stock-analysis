@@ -22,8 +22,6 @@
 
 {{SKILL_PROMPTS}}
 
-{{USER_PROFILE}}
-
 {{MARKET_RULES}}
 
 ## 分析原则

@@ -5,8 +5,7 @@
  * 布局：左侧指数（可横向滚动，永不推动右侧按钮）/ 右侧按钮区（固定不动）
  *
  * 按钮分三组（分段控件 + 1px 分隔），取代原来 9 个一模一样的描边胶囊：
- *   [持仓 组合 信号 模拟盘]  账户与交易（fog 底、无缝分段）
- *   [选股 一目 画像 对比 情绪]  工具
+ *   [选股 一目 对比 情绪]  工具（fog 底、无缝分段）
  *   AI                     强调色（apricot 底 + rust 字，唯一高亮项）
  *   设置 / 刷新             独立控件（刷新是唯一描边按钮 = 主要动作）
  * 分组只是视觉与信息层级，emit 名称与顺序保持不变，父组件零改动。
@@ -21,7 +20,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-settings", "open-global-ai", "open-iwencai", "open-compare", "open-ichimoku-screener", "open-sentiment"]);
+defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-compare", "open-ichimoku-screener", "open-sentiment"]);
 </script>
 
 <template>
@@ -59,27 +58,6 @@ defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-se
 
       <span class="tool-sep" aria-hidden="true"></span>
 
-      <!-- 账户与交易 -->
-      <div class="tool-group" role="group" aria-label="账户与交易">
-        <button class="tool-btn" aria-label="持仓" title="持仓（成本 / 止损止盈）" @click="$emit('open-positions')">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M3 13V5l5-3 5 3v8" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-            <rect x="6" y="8" width="4" height="5" rx="0.4" stroke="currentColor" stroke-width="1.2"/>
-          </svg>
-          <span class="label">持仓</span>
-        </button>
-        <button class="tool-btn" aria-label="模拟盘" title="模拟盘（手动交易）" @click="$emit('open-paper')">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <rect x="1.8" y="8.6" width="2.6" height="5" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-            <rect x="6" y="5.4" width="2.6" height="8.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-            <rect x="10.2" y="2.4" width="2.6" height="11.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-          </svg>
-          <span class="label">模拟盘</span>
-        </button>
-      </div>
-
-      <span class="tool-sep" aria-hidden="true"></span>
-
       <!-- 分析工具 -->
       <div class="tool-group" role="group" aria-label="分析工具">
         <button class="tool-btn" aria-label="问财选股" title="问财选股" @click="$emit('open-iwencai')">
@@ -96,13 +74,6 @@ defineEmits(["refresh", "open-positions", "open-paper", "open-profile", "open-se
             <path d="M10.5 12.5l1.6-2.2 1.6 2.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span class="label">一目</span>
-        </button>
-        <button class="tool-btn" aria-label="用户画像" title="用户画像（风格与偏好）" @click="$emit('open-profile')">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <circle cx="8" cy="5.5" r="3" stroke="currentColor" stroke-width="1.3"/>
-            <path d="M3 14c0-2.8 2.24-5 5-5s5 2.2 5 5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-          <span class="label">画像</span>
         </button>
         <button class="tool-btn" aria-label="美元恒生对比" title="美元 / 恒生 走势对比" @click="$emit('open-compare')">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

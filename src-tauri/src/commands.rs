@@ -7,10 +7,9 @@ use crate::api::{
 };
 use crate::db;
 use crate::types::{
-    AlertEventInput, AuctionOpportunities, CompareSeries, DateClose, DbStats, HotListData,
-    IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder, MarketDumpProgress, MarketDumpSummary,
-    MarketIndex, MarketSentiment, MoneyFlow, MoneyFlowHistoryItem, SearchResult, SectorStrength,
-    StockQuote, UpdateInfo,
+    AlertEventInput, CompareSeries, DateClose, DbStats, HotListData, IntradayData, KlineCodeInfo,
+    KlineItem, LimitUpLadder, MarketDumpProgress, MarketDumpSummary, MarketIndex, MarketSentiment,
+    MoneyFlow, MoneyFlowHistoryItem, SearchResult, StockQuote, UpdateInfo,
 };
 use std::fs;
 use tauri::{Emitter, Manager};
@@ -32,8 +31,6 @@ where
 fn fuyao_key(api_key: &Option<String>) -> Option<&str> {
     api_key.as_deref().map(str::trim).filter(|k| !k.is_empty())
 }
-
-/// 用户画像持久化路径（app data dir 下的 user-profile.md）
 
 /// 获取个股 K 线数据（日/周/月/分钟）
 #[tauri::command]
@@ -376,22 +373,8 @@ pub async fn get_market_sentiment(
     api_key: Option<String>,
 ) -> Result<MarketSentiment, String> {
     let key = fuyao_key(&api_key)
-        .ok_or_else(|| "[NO_API_KEY] 未配置同花顺 API Key，情绪与题材数据不可用".to_string())?;
+        .ok_or_else(|| "[NO_API_KEY] 未配置同花顺 API Key，情绪数据不可用".to_string())?;
     fuyao::fetch_market_sentiment(date.as_deref(), key).await
-}
-
-/// 获取个股所属板块（概念/行业）+ 板块当日涨幅
-///
-/// 返回 `by_stock`（每只票的板块清单）与 `quotes`（板块涨幅）；
-/// 板块涨幅缺失时 `change_pct` 为 null，前端必须显示「--」而不是 0.00%。
-#[tauri::command]
-pub async fn get_sector_strength(
-    codes: Vec<String>,
-    api_key: Option<String>,
-) -> Result<SectorStrength, String> {
-    let key = fuyao_key(&api_key)
-        .ok_or_else(|| "[NO_API_KEY] 未配置同花顺 API Key，题材强度不可用".to_string())?;
-    fuyao::fetch_sector_strength(&codes, key).await
 }
 
 /// 获取近 30 个交易日的连板梯队（含「次日是否继续封板」，用于算晋级率）
@@ -400,18 +383,6 @@ pub async fn get_limit_up_ladder(api_key: Option<String>) -> Result<LimitUpLadde
     let key = fuyao_key(&api_key)
         .ok_or_else(|| "[NO_API_KEY] 未配置同花顺 API Key，连板梯队不可用".to_string())?;
     fuyao::fetch_limit_up_ladder(key).await
-}
-
-/// 查询一批股票的集合竞价异动（接口单次最多 50 个代码、每页最多 20 条）
-#[tauri::command]
-pub async fn get_auction_opportunities(
-    codes: Vec<String>,
-    date: Option<String>,
-    api_key: Option<String>,
-) -> Result<AuctionOpportunities, String> {
-    let key = fuyao_key(&api_key)
-        .ok_or_else(|| "[NO_API_KEY] 未配置同花顺 API Key，竞价异动不可用".to_string())?;
-    fuyao::fetch_auction_opportunities(&codes, date.as_deref(), key).await
 }
 
 /// 获取 A 股交易日历（同花顺 Fuyao，近一年，yyyy-MM-dd 升序）
@@ -463,49 +434,6 @@ pub async fn call_llm_stream(
 }
 
 // ──────────────────────────────────────────
-// 用户画像读写（存储在 Tauri app data dir）
-// ──────────────────────────────────────────
-
-const PROFILE_FILENAME: &str = "user-profile.md";
-
-fn profile_path(app_handle: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
-    let dir = app_handle
-        .path()
-        .app_data_dir()
-        .map_err(|e| format!("获取 app data dir 失败: {}", e))?;
-    fs::create_dir_all(&dir).map_err(|e| format!("创建目录失败: {}", e))?;
-    Ok(dir.join(PROFILE_FILENAME))
-}
-
-/// 读取用户画像（返回 md 原文，不存在则返回空字符串）
-#[tauri::command]
-pub async fn read_user_profile(app_handle: tauri::AppHandle) -> Result<String, String> {
-    // 文件 IO 走阻塞线程池，避免同步读盘卡住 async 命令
-    blocking("读取用户画像", move || {
-        let path = profile_path(&app_handle)?;
-        if path.exists() {
-            fs::read_to_string(&path).map_err(|e| format!("读取画像文件失败: {}", e))
-        } else {
-            Ok(String::new())
-        }
-    })
-    .await
-}
-
-/// 保存用户画像（覆盖写入 md 文件）
-#[tauri::command]
-pub async fn save_user_profile(
-    app_handle: tauri::AppHandle,
-    content: String,
-) -> Result<(), String> {
-    blocking("保存用户画像", move || {
-        let path = profile_path(&app_handle)?;
-        fs::write(&path, &content).map_err(|e| format!("写入画像文件失败: {}", e))
-    })
-    .await
-}
-
-// ──────────────────────────────────────────
 // Web 搜索与网页抓取
 // ──────────────────────────────────────────
 
@@ -522,12 +450,6 @@ pub async fn web_search(
 #[tauri::command]
 pub async fn web_fetch(url: String) -> Result<String, String> {
     crate::api::web_fetch(&url).await
-}
-
-/// 获取港元兑人民币汇率（CNY/HKD）
-#[tauri::command]
-pub async fn get_fx_rate() -> Result<f64, String> {
-    crate::api::tencent::fetch_fx_rate().await
 }
 
 // ──────────────────────────────────────────

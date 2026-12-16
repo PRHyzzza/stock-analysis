@@ -11,7 +11,6 @@ import AiModelControls from "./ai/AiModelControls.vue";
 const props = defineProps({
   show: { type: Boolean, default: false },
   indices: { type: Array, default: null },
-  positions: { type: Array, default: () => [] },
   /** 问财窗口"AI 分析这批股票"注入请求 { question, total, columns, rows } */
   screeningRequest: { type: Object, default: null },
 });
@@ -91,10 +90,9 @@ async function handleSend() {
   }
 
   try {
-    // 注入大盘指数 + 用户持仓 + 快捷股票上下文
+    // 注入大盘指数 + 快捷股票上下文
     await sendGlobalMessage(text, quickStock.value, {
       indices: props.indices,
-      positions: props.positions,
     });
   } catch (e) {
     if (e.message === "NO_API_KEY") {
@@ -177,7 +175,6 @@ async function analyzeScreening(req) {
   try {
     await injectContextMessage(buildScreeningPrompt(req), {
       indices: props.indices,
-      positions: props.positions,
     });
     emit("screening-consumed");
   } catch (e) {

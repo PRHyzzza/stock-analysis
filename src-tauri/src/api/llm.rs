@@ -5,7 +5,7 @@ use tauri::Emitter;
 
 /// 默认输出上限：DeepSeek V4 官方最大输出 384K tokens（上下文 1M），
 /// 思考模式 reasoning_content 也占用输出预算。
-/// 但主对话/画像更新/搜索改写等场景只需要 256~8K，不再统一顶到 393216
+/// 但主对话/搜索改写等场景只需要 256~8K，不再统一顶到 393216
 /// （超大 max_tokens 会让网关提前分配、拖慢首 token，个别兼容端点还会直接拒绝）。
 const DEFAULT_MAX_TOKENS: u32 = 393216;
 

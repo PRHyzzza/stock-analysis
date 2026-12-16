@@ -1,31 +1,26 @@
 <script setup>
 /**
  * DetailActionBar.vue — 详情页操作按钮栏
- * 技术分析 / 支撑阻力 / 筹码峰 / 均线提醒 / 价格提醒 / AI 分析 / 加自选
+ * 技术分析 / 筹码峰 / 均线提醒 / 价格提醒 / AI 分析 / 加自选
  * 所有操作通过 emit 上抛，弹窗与数据逻辑留在父组件
  */
 defineProps({
   isHK: { type: Boolean, default: false },
-  showSR: { type: Boolean, default: false },
   /** 启用的提醒总数（均线周期数 + 价格提醒数），按钮徽标用 */
   alertCount: { type: Number, default: 0 },
   selectedStock: { type: Object, default: null },
   /** 当前股票是否在自选 */
   inWatchlist: { type: Boolean, default: false },
-  /** 当前股票是否在模拟盘自选 */
-  inPaperPool: { type: Boolean, default: false },
 });
 
 const emit = defineEmits([
   "open-tech-modal",
-  "toggle-sr",
   "open-chip-modal",
   "open-money-flow",
   "open-alerts",
   "open-backtest-modal",
   "open-ai-modal",
   "toggle-watchlist",
-  "toggle-paper-pool",
 ]);
 </script>
 
@@ -37,15 +32,6 @@ const emit = defineEmits([
         <circle cx="12" cy="4" r="1" fill="currentColor"/>
       </svg>
       <span>技术分析</span>
-    </button>
-    <button class="btn btn-sr" :class="{ active: showSR }" @click="emit('toggle-sr')">
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-        <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
-        <circle cx="4" cy="4" r="1.5" fill="var(--green)"/>
-        <circle cx="12" cy="8" r="1.5" fill="var(--red)"/>
-        <circle cx="7" cy="12" r="1.5" fill="var(--accent-violet)"/>
-      </svg>
-      <span>支撑/阻力</span>
     </button>
     <button class="btn btn-chip" @click="emit('open-chip-modal')">
       <svg width="18" height="18" viewBox="0 0 20 18" fill="none">
@@ -75,20 +61,6 @@ const emit = defineEmits([
         <path d="M4.5 10.5 7 7.5l2 1.5L13 4"/>
       </svg>
       <span>信号回测</span>
-    </button>
-    <button
-      v-if="!isHK"
-      class="btn btn-paper"
-      :class="{ 'in-paper': inPaperPool }"
-      :title="inPaperPool ? '已在模拟盘自选（点击移出）' : '加入模拟盘自选（手动买卖，不再自动交易）'"
-      @click="selectedStock && emit('toggle-paper-pool', selectedStock)"
-    >
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-        <rect x="1.8" y="8.6" width="2.6" height="5" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-        <rect x="6" y="5.4" width="2.6" height="8.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-        <rect x="10.2" y="2.4" width="2.6" height="11.2" rx="0.5" stroke="currentColor" stroke-width="1.2"/>
-      </svg>
-      <span>{{ inPaperPool ? "✓ 模拟盘" : "模拟盘" }}</span>
     </button>
     <button class="btn btn-ai" @click="emit('open-ai-modal')">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
@@ -164,26 +136,6 @@ const emit = defineEmits([
   border-color: var(--red);
 }
 
-/* Steep: SR toggle — ghost style */
-.btn-sr {
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-  transition: all var(--transition-fast);
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.btn-sr:hover {
-  border-color: var(--ink);
-  color: var(--ink);
-}
-.btn-sr.active {
-  background: var(--apricot-wash);
-  border-color: var(--rust);
-  color: var(--rust);
-}
-
 /* Steep: 筹码峰按钮 — 山峰图标 + Purple 色调 */
 .btn-chip {
   display: flex;
@@ -247,28 +199,6 @@ const emit = defineEmits([
   background: var(--sky-wash);
   border-color: var(--ink);
   color: var(--ink);
-}
-
-/* Steep: 模拟盘入池按钮 — 柱状图标 + Ghost 风格；已在池内时 rust 高亮 */
-.btn-paper {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-  transition: all var(--transition-fast);
-}
-.btn-paper:hover {
-  border-color: var(--rust);
-  color: var(--rust);
-  background: var(--apricot-wash);
-}
-.btn-paper.in-paper {
-  background: var(--apricot-wash);
-  border-color: var(--rust);
-  color: var(--rust);
-  font-weight: 600;
 }
 
 /* Steep: 提醒按钮（均线+价格合并）— 铃铛图标 + Ghost 风格，启用时橙色高亮 */
