@@ -1,13 +1,13 @@
 //! 本地历史库（SQLite / rusqlite）
 //!
-//! 落库内容：行情快照 / 日K（按周期）/ 资金流向 / 提醒事件
+//! 落库内容：代码→名称 / 日K（按周期）/ 提醒事件
 //!
 //! 设计约束（见 PROJECT.md 约定 18）：
 //!   - 库未初始化或 SQL 失败时只打印 stderr，**绝不影响**原命令返回（落库是尽力而为的旁路）
-//!   - 行情快照按 code 节流（>= 60s 才写），避免 30s 级批量刷新产生海量行
+//!   - 代码→名称按 code 节流（>= 60s 才写），避免 30s 级批量刷新反复写盘
 //!   - 事件类表以本地日期去重/归档，日期统一用 SQLite 内建 `date('now','+8 hours')`（UTC+8）计算，
 //!     不引入 chrono，也不依赖前端传入日期
-//!   - 启动时按保留天数清理（行情快照 30 天、事件类 180 天），避免库无限增长
+//!   - 启动时按保留天数清理（提醒事件 180 天），避免库无限增长
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -15,19 +15,16 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use rusqlite::{params, Connection};
 
-use crate::types::{
-    AlertEventInput, DbStats, KlineCodeInfo, KlineItem, MoneyFlow, MoneyFlowHistoryItem, StockQuote,
-};
+use crate::types::{AlertEventInput, DbStats, KlineCodeInfo, KlineItem, StockQuote};
 
 const DB_FILENAME: &str = "stock-analysis.db";
 /// v2：为各表的 ts 列补索引（prune 的 `DELETE ... WHERE ts < ?` 走全表扫描）
 /// v3：删除 signal_event（「历史信号胜率」面板移除后该表已无读取方）
 /// v4：删除 watchlist_change（只写无读，已无任何展示方）
-const SCHEMA_VERSION: i64 = 4;
-/// 同一只股票的行情快照最小写入间隔（秒）
-const QUOTE_MIN_INTERVAL_SECS: i64 = 60;
-/// 行情快照保留天数
-const QUOTE_RETENTION_DAYS: i64 = 30;
+/// v5：删除只写无读的 money_flow；quote_snapshot 收敛为 stock_name（代码→名称）
+const SCHEMA_VERSION: i64 = 5;
+/// 同一只股票的名称最小写入间隔（秒）
+const NAME_MIN_INTERVAL_SECS: i64 = 60;
 /// 事件类表（提醒）保留天数
 const EVENT_RETENTION_DAYS: i64 = 180;
 
@@ -115,14 +112,10 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 
     conn.execute_batch(
         r#"
-        CREATE TABLE IF NOT EXISTS quote_snapshot (
-            ts INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
-            price REAL NOT NULL DEFAULT 0, prev_close REAL NOT NULL DEFAULT 0,
-            open REAL NOT NULL DEFAULT 0, high REAL NOT NULL DEFAULT 0, low REAL NOT NULL DEFAULT 0,
-            change_pct REAL NOT NULL DEFAULT 0, volume REAL NOT NULL DEFAULT 0,
-            turnover REAL NOT NULL DEFAULT 0, turnover_rate REAL NOT NULL DEFAULT 0,
-            pe REAL NOT NULL DEFAULT 0, amplitude REAL NOT NULL DEFAULT 0,
-            PRIMARY KEY (code, ts)
+        CREATE TABLE IF NOT EXISTS stock_name (
+            code TEXT PRIMARY KEY,
+            name TEXT NOT NULL DEFAULT '',
+            updated_at INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS kline (
@@ -132,14 +125,6 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
             volume REAL NOT NULL DEFAULT 0, turnover REAL NOT NULL DEFAULT 0,
             updated_at INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (code, period, date)
-        );
-
-        CREATE TABLE IF NOT EXISTS money_flow (
-            code TEXT NOT NULL, date TEXT NOT NULL, ts INTEGER NOT NULL DEFAULT 0,
-            main_net REAL NOT NULL DEFAULT 0, main_pct REAL NOT NULL DEFAULT 0,
-            super_large_net REAL NOT NULL DEFAULT 0, large_net REAL NOT NULL DEFAULT 0,
-            medium_net REAL NOT NULL DEFAULT 0, small_net REAL NOT NULL DEFAULT 0,
-            PRIMARY KEY (code, date)
         );
 
         CREATE TABLE IF NOT EXISTS alert_event (
@@ -152,32 +137,54 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
 
         -- v2：清理任务按 ts 范围删除，主键 (code, ts) 与 (code, date) 索引都用不上 ts，
         -- 旧库升级到 v2 时在这里补建（CREATE INDEX IF NOT EXISTS 保证可重复执行）
-        CREATE INDEX IF NOT EXISTS idx_quote_snapshot_ts ON quote_snapshot(ts);
         CREATE INDEX IF NOT EXISTS idx_alert_event_ts ON alert_event(ts);
 
         -- v3：signal_event 已废弃（历史信号胜率面板移除后无读取方），升级时连同其索引一并删除
         DROP TABLE IF EXISTS signal_event;
         -- v4：watchlist_change 只写无读（无任何展示方），升级时删除旧表
         DROP TABLE IF EXISTS watchlist_change;
+        -- v5：money_flow 只写无读，直接删除
+        DROP TABLE IF EXISTS money_flow;
         "#,
     )?;
+
+    // v5：旧库的 quote_snapshot 只留「代码→名称」——有 ts 列说明是旧行情快照表，
+    // 取每只代码最新一条名称搬进 stock_name 后删表（新库不会建 quote_snapshot）
+    if has_column(conn, "quote_snapshot", "ts")? {
+        conn.execute_batch(
+            "INSERT OR REPLACE INTO stock_name (code, name, updated_at)
+             SELECT code, name, MAX(ts) FROM quote_snapshot GROUP BY code;
+             DROP TABLE quote_snapshot;",
+        )?;
+    }
 
     conn.execute_batch(&format!("PRAGMA user_version = {SCHEMA_VERSION}"))?;
     Ok(())
 }
 
+/// 表是否存在指定列（PRAGMA table_info；表不存在返回空）
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info({table})"))?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let name: String = row.get(1)?;
+        if name == column {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn prune(conn: &Connection) -> rusqlite::Result<()> {
-    let quote_cutoff = now_secs() - QUOTE_RETENTION_DAYS * 86400;
     let event_cutoff = now_secs() - EVENT_RETENTION_DAYS * 86400;
-    conn.execute("DELETE FROM quote_snapshot WHERE ts < ?1", params![quote_cutoff])?;
     conn.execute("DELETE FROM alert_event WHERE ts < ?1", params![event_cutoff])?;
     Ok(())
 }
 
 // ---------------------------------------------------------------- 写入
 
-/// 落行情快照（按 code 60s 节流）。批量接口每轮调用一次。
-pub fn record_quotes(quotes: &[StockQuote]) {
+/// 落代码→名称（按 code 60s 节流）。批量接口每轮调用一次；只存名称，不存行情历史。
+pub fn record_quote_names(quotes: &[StockQuote]) {
     if quotes.is_empty() || DB.get().is_none() {
         return;
     }
@@ -193,11 +200,11 @@ pub fn record_quotes(quotes: &[StockQuote]) {
         quotes
             .iter()
             .filter(|q| {
-                if q.code.is_empty() {
+                if q.code.is_empty() || q.name.is_empty() {
                     return false;
                 }
                 let prev = last.get(&q.code).copied().unwrap_or(0);
-                if now - prev < QUOTE_MIN_INTERVAL_SECS {
+                if now - prev < NAME_MIN_INTERVAL_SECS {
                     return false;
                 }
                 last.insert(q.code.clone(), now);
@@ -210,31 +217,17 @@ pub fn record_quotes(quotes: &[StockQuote]) {
     }
 
     let written = pending.len();
-    let ok = silent("行情快照", |conn| {
+    let ok = silent("股票名称", |conn| {
         let tx = conn.unchecked_transaction()?;
         {
             let mut stmt = tx.prepare_cached(
-                "INSERT OR REPLACE INTO quote_snapshot
-                 (ts, code, name, price, prev_close, open, high, low, change_pct, volume, turnover, turnover_rate, pe, amplitude)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+                "INSERT INTO stock_name (code, name, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(code) DO UPDATE SET
+                    name = excluded.name, updated_at = excluded.updated_at
+                 WHERE stock_name.name <> excluded.name",
             )?;
             for q in &pending {
-                stmt.execute(params![
-                    now,
-                    q.code,
-                    q.name,
-                    q.price,
-                    q.prev_close,
-                    q.open,
-                    q.high,
-                    q.low,
-                    q.change_pct,
-                    q.volume,
-                    q.turnover,
-                    q.turnover_rate,
-                    q.pe,
-                    q.amplitude,
-                ])?;
+                stmt.execute(params![q.code, q.name, now])?;
             }
         }
         tx.commit()
@@ -249,7 +242,7 @@ pub fn record_quotes(quotes: &[StockQuote]) {
                 }
             }
         }
-        eprintln!("[db] 本轮 {written} 条行情快照未落库");
+        eprintln!("[db] 本轮 {written} 条名称未落库");
     }
 }
 
@@ -333,78 +326,6 @@ pub fn import_kline_batch(period: &str, rows: &[(String, KlineItem)]) -> Result<
     Ok(rows.len())
 }
 
-/// 落当日资金流向（同一交易日覆盖写入）
-pub fn record_money_flow(code: &str, flow: &MoneyFlow) {
-    if code.is_empty() {
-        return;
-    }
-    let now = now_secs();
-    silent("资金流向", |conn| {
-        conn.execute(
-            "INSERT INTO money_flow
-             (code, date, ts, main_net, main_pct, super_large_net, large_net, medium_net, small_net)
-             VALUES (?1, date('now', '+8 hours'), ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(code, date) DO UPDATE SET
-                ts = excluded.ts, main_net = excluded.main_net, main_pct = excluded.main_pct,
-                super_large_net = excluded.super_large_net, large_net = excluded.large_net,
-                medium_net = excluded.medium_net, small_net = excluded.small_net",
-            params![
-                code,
-                now,
-                flow.main_net_inflow,
-                flow.main_net_pct,
-                flow.super_large_net,
-                flow.large_net,
-                flow.medium_net,
-                flow.small_net,
-            ],
-        )?;
-        Ok(())
-    });
-}
-
-/// 资金流向历史 upsert：历史接口没有「主力占比」，写入值固定 0；
-/// 因此冲突时**不更新 main_pct**，保留实时接口（record_money_flow）写入的真实占比。
-/// 旧实现用 INSERT OR REPLACE，整行被替换后 main_pct 被冲成 0。
-const SQL_MONEY_FLOW_HISTORY_UPSERT: &str =
-    "INSERT INTO money_flow
-     (code, date, ts, main_net, main_pct, super_large_net, large_net, medium_net, small_net)
-     VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, ?7, ?8)
-     ON CONFLICT(code, date) DO UPDATE SET
-        ts = excluded.ts, main_net = excluded.main_net,
-        super_large_net = excluded.super_large_net, large_net = excluded.large_net,
-        medium_net = excluded.medium_net, small_net = excluded.small_net";
-
-/// 落资金流向历史（按 item.date 写入）
-pub fn record_money_flow_history(code: &str, items: &[MoneyFlowHistoryItem]) {
-    if code.is_empty() || items.is_empty() {
-        return;
-    }
-    let now = now_secs();
-    silent("资金流向历史", |conn| {
-        let tx = conn.unchecked_transaction()?;
-        {
-            let mut stmt = tx.prepare_cached(SQL_MONEY_FLOW_HISTORY_UPSERT)?;
-            for item in items {
-                if item.date.is_empty() {
-                    continue;
-                }
-                stmt.execute(params![
-                    code,
-                    item.date,
-                    now,
-                    item.main_net_inflow,
-                    item.super_large_net,
-                    item.large_net,
-                    item.medium_net,
-                    item.small_net,
-                ])?;
-            }
-        }
-        tx.commit()
-    });
-}
-
 /// 落提醒事件（每次通知成功记一条，不去重：同一提醒多次触发本身是有效信息）
 pub fn record_alert_events(events: &[AlertEventInput]) -> Result<usize, String> {
     if events.is_empty() {
@@ -483,8 +404,7 @@ fn kline_codes_on(
     let min_bars = min_bars.max(1);
     let mut stmt = conn.prepare(
         "SELECT k.code, COUNT(*) AS bars, MIN(k.date), MAX(k.date),
-                COALESCE((SELECT q.name FROM quote_snapshot q WHERE q.code = k.code
-                          ORDER BY q.ts DESC LIMIT 1), '') AS name
+                COALESCE((SELECT n.name FROM stock_name n WHERE n.code = k.code), '') AS name
          FROM kline k WHERE k.period = ?1
          GROUP BY k.code HAVING COUNT(*) >= ?2
          ORDER BY k.code",
@@ -516,21 +436,10 @@ pub fn stats() -> Result<DbStats, String> {
         Ok(DbStats {
             path: String::new(),
             size_bytes: 0,
-            quote_rows: scalar_i64(conn, "SELECT COUNT(*) FROM quote_snapshot")?,
-            quote_codes: scalar_i64(conn, "SELECT COUNT(DISTINCT code) FROM quote_snapshot")?,
-            quote_first_date: scalar_str(
-                conn,
-                "SELECT date(MIN(ts), 'unixepoch', '+8 hours') FROM quote_snapshot",
-            )?,
-            quote_last_date: scalar_str(
-                conn,
-                "SELECT date(MAX(ts), 'unixepoch', '+8 hours') FROM quote_snapshot",
-            )?,
             kline_rows: scalar_i64(conn, "SELECT COUNT(*) FROM kline")?,
             kline_codes: scalar_i64(conn, "SELECT COUNT(DISTINCT code) FROM kline")?,
             kline_first_date: scalar_str(conn, "SELECT MIN(date) FROM kline")?,
             kline_last_date: scalar_str(conn, "SELECT MAX(date) FROM kline")?,
-            money_rows: scalar_i64(conn, "SELECT COUNT(*) FROM money_flow")?,
             alert_rows: scalar_i64(conn, "SELECT COUNT(*) FROM alert_event")?,
             alert_rows_today: scalar_i64(
                 conn,
@@ -571,19 +480,14 @@ mod tests {
             .expect("读取 user_version 失败");
         assert_eq!(version, SCHEMA_VERSION, "user_version 应等于 SCHEMA_VERSION");
 
-        for index in [
-            "idx_quote_snapshot_ts",
-            "idx_alert_event_ts",
-        ] {
-            let count: i64 = conn
-                .query_row(
-                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?1",
-                    params![index],
-                    |row| row.get(0),
-                )
-                .expect("查询索引失败");
-            assert_eq!(count, 1, "缺少 ts 索引 {index}");
-        }
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_alert_event_ts'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询索引失败");
+        assert_eq!(count, 1, "缺少 idx_alert_event_ts");
     }
 
     #[test]
@@ -601,9 +505,8 @@ mod tests {
     fn migrate_creates_all_event_tables() {
         let conn = mem_conn();
         for table in [
-            "quote_snapshot",
+            "stock_name",
             "kline",
-            "money_flow",
             "alert_event",
         ] {
             let count: i64 = conn
@@ -679,35 +582,37 @@ mod tests {
     }
 
     #[test]
-    fn money_flow_history_upsert_preserves_main_pct() {
+    fn migrate_v5_drops_money_flow_and_converts_quote_snapshot_to_stock_name() {
+        // 模拟 v4 旧库：带 ts 列的行情快照 + money_flow 表
         let conn = mem_conn();
-        // 实时接口先写入当日真实占比
-        conn.execute(
-            "INSERT INTO money_flow
-             (code, date, ts, main_net, main_pct, super_large_net, large_net, medium_net, small_net)
-             VALUES ('600519', '2026-10-16', 1, 100.0, 7.5, 10.0, 20.0, 30.0, 40.0)",
-            [],
+        conn.execute_batch(
+            "CREATE TABLE quote_snapshot (
+                ts INTEGER NOT NULL, code TEXT NOT NULL, name TEXT NOT NULL DEFAULT '',
+                PRIMARY KEY (code, ts)
+             );
+             INSERT INTO quote_snapshot (ts, code, name) VALUES (10, '600519', '旧名');
+             INSERT INTO quote_snapshot (ts, code, name) VALUES (20, '600519', '贵州茅台');
+             CREATE TABLE money_flow (code TEXT NOT NULL, date TEXT NOT NULL, PRIMARY KEY (code, date));
+             PRAGMA user_version = 4;",
         )
-        .expect("插入实时资金流向失败");
+        .expect("构造 v4 旧库失败");
+        migrate(&conn).expect("迁移失败");
 
-        // 历史接口随后补写同一天（无占比，SQL 里 main_pct 固定 0）
-        conn.execute(
-            SQL_MONEY_FLOW_HISTORY_UPSERT,
-            params!["600519", "2026-10-16", 2, 200.0, 21.0, 31.0, 41.0, 51.0],
-        )
-        .expect("历史资金流向 upsert 失败");
+        let name: String = conn
+            .query_row("SELECT name FROM stock_name WHERE code = '600519'", [], |r| r.get(0))
+            .expect("stock_name 应保留最新名称");
+        assert_eq!(name, "贵州茅台", "应取旧快照里 ts 最大的一条名称");
 
-        let (main_net, main_pct, super_large): (f64, f64, f64) = conn
-            .query_row(
-                "SELECT main_net, main_pct, super_large_net FROM money_flow WHERE code = '600519'",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .expect("读取资金流向失败");
-        // 历史接口的新数值生效，但 main_pct 保留实时接口的真实占比
-        assert_eq!(main_net, 200.0);
-        assert_eq!(super_large, 21.0);
-        assert_eq!(main_pct, 7.5, "main_pct 不应被历史接口冲成 0");
+        for table in ["quote_snapshot", "money_flow"] {
+            let exists: i64 = conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                    params![table],
+                    |row| row.get(0),
+                )
+                .expect("查询表失败");
+            assert_eq!(exists, 0, "迁移后 {table} 应被删除");
+        }
     }
 
     #[test]
@@ -730,17 +635,11 @@ mod tests {
         insert("000001", "day", "2026-10-01");
         insert("00700", "day", "2026-10-01");
         insert("00700", "day", "2026-10-02");
-        // 最近一次行情快照的名称应被带出；旧快照不得覆盖新名称
         conn.execute(
-            "INSERT INTO quote_snapshot (ts, code, name) VALUES (10, '600519', '旧名')",
+            "INSERT INTO stock_name (code, name, updated_at) VALUES ('600519', '贵州茅台', 20)",
             [],
         )
-        .expect("插入旧快照失败");
-        conn.execute(
-            "INSERT INTO quote_snapshot (ts, code, name) VALUES (20, '600519', '贵州茅台')",
-            [],
-        )
-        .expect("插入新快照失败");
+        .expect("插入名称失败");
 
         let got = kline_codes_on(&conn, "day", 2).expect("读取 K 线代码失败");
         assert_eq!(got.len(), 2, "只有 00700(2 根) 与 600519(3 根) 达标");
@@ -751,26 +650,8 @@ mod tests {
         assert_eq!(got[0].name, "");
         assert_eq!(got[1].code, "600519");
         assert_eq!(got[1].bars, 3, "周 K 不应计入日 K 根数");
-        assert_eq!(got[1].name, "贵州茅台", "应取最近一次快照的名称");
+        assert_eq!(got[1].name, "贵州茅台", "应带出 stock_name 里的名称");
 
         assert!(kline_codes_on(&conn, "day", 4).expect("读取失败").is_empty());
-    }
-
-    #[test]
-    fn money_flow_history_upsert_inserts_when_absent() {
-        let conn = mem_conn();
-        conn.execute(
-            SQL_MONEY_FLOW_HISTORY_UPSERT,
-            params!["000001", "2026-10-16", 3, 50.0, 5.0, 6.0, 7.0, 8.0],
-        )
-        .expect("历史资金流向首次插入失败");
-        let main_pct: f64 = conn
-            .query_row(
-                "SELECT main_pct FROM money_flow WHERE code = '000001'",
-                [],
-                |row| row.get(0),
-            )
-            .expect("读取资金流向失败");
-        assert_eq!(main_pct, 0.0);
     }
 }

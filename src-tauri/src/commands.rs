@@ -90,8 +90,8 @@ pub async fn get_stock_intraday(code: String) -> Result<IntradayData, String> {
 pub async fn get_stock_quote(code: String) -> Result<StockQuote, String> {
     let quote = fetch_stock_quote(&code).await?;
     let quote_for_db = quote.clone();
-    blocking("行情落库", move || {
-        db::record_quotes(std::slice::from_ref(&quote_for_db));
+    blocking("名称落库", move || {
+        db::record_quote_names(std::slice::from_ref(&quote_for_db));
         Ok(())
     })
     .await?;
@@ -255,8 +255,8 @@ pub async fn get_market_indices() -> Result<Vec<MarketIndex>, String> {
 pub async fn get_stock_quotes_batch(codes: Vec<String>) -> Result<Vec<StockQuote>, String> {
     let quotes = fetch_stock_quotes_batch(&codes).await?;
     let quotes_for_db = quotes.clone();
-    blocking("批量行情落库", move || {
-        db::record_quotes(&quotes_for_db);
+    blocking("批量名称落库", move || {
+        db::record_quote_names(&quotes_for_db);
         Ok(())
     })
     .await?;
@@ -286,31 +286,14 @@ pub async fn search_stocks(
 pub async fn get_stock_money_flow(code: String) -> Result<MoneyFlow, String> {
     // 先尝试腾讯 API
     match fetch_money_flow(&code).await {
-        Ok(flow) => {
-            record_money_flow_blocking(code, flow.clone()).await;
-            return Ok(flow);
-        }
+        Ok(flow) => return Ok(flow),
         Err(e) => {
             // 如果腾讯返回 NO_DATA，尝试东方财富
             if e == "NO_DATA" {
-                let flow = fetch_money_flow_eastmoney(&code).await?;
-                record_money_flow_blocking(code, flow.clone()).await;
-                return Ok(flow);
+                return fetch_money_flow_eastmoney(&code).await;
             }
             return Err(e);
         }
-    }
-}
-
-/// 资金流向落库是旁路：失败只打日志，不影响命令返回
-async fn record_money_flow_blocking(code: String, flow: MoneyFlow) {
-    if let Err(e) = blocking("资金流向落库", move || {
-        db::record_money_flow(&code, &flow);
-        Ok(())
-    })
-    .await
-    {
-        eprintln!("资金流向落库失败: {}", e);
     }
 }
 
@@ -320,14 +303,7 @@ pub async fn get_stock_money_flow_history(
     code: String,
     limit: Option<u32>,
 ) -> Result<Vec<MoneyFlowHistoryItem>, String> {
-    let items = fetch_money_flow_history(&code, limit.unwrap_or(30)).await?;
-    let items_for_db = items.clone();
-    blocking("资金流向历史落库", move || {
-        db::record_money_flow_history(&code, &items_for_db);
-        Ok(())
-    })
-    .await?;
-    Ok(items)
+    fetch_money_flow_history(&code, limit.unwrap_or(30)).await
 }
 
 /// 获取热榜数据

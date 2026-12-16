@@ -191,15 +191,10 @@ pub struct AlertEventInput {
 pub struct DbStats {
     pub path: String,
     pub size_bytes: u64,
-    pub quote_rows: i64,
-    pub quote_codes: i64,
-    pub quote_first_date: String,
-    pub quote_last_date: String,
     pub kline_rows: i64,
     pub kline_codes: i64,
     pub kline_first_date: String,
     pub kline_last_date: String,
-    pub money_rows: i64,
     pub alert_rows: i64,
     /// 各事件表的今日（UTC+8）条数，用于区分「累计」与「今天真的发生过」
     #[serde(default)]
@@ -223,7 +218,7 @@ pub struct KlineCodeInfo {
     pub bars: i64,
     pub first_date: String,
     pub last_date: String,
-    /// 库内最近一次行情快照的名称（可能为空：从未刷到过该票）
+    /// 库内 stock_name 记录的名称（可能为空：从未刷到过该票）
     #[serde(default)]
     pub name: String,
 }
