@@ -480,6 +480,23 @@ pub async fn get_iwencai_robot(
     .await
 }
 
+/// 问财服务端翻页（render 网关；`context` 来自首屏响应的 `meta.extra`）
+#[tauri::command]
+pub async fn get_iwencai_page(
+    context: serde_json::Value,
+    page: Option<i64>,
+    perpage: Option<i64>,
+    v: String,
+) -> Result<crate::api::iwencai::IwencaiRobotData, String> {
+    crate::api::iwencai::fetch_iwencai_page(
+        &context,
+        page.unwrap_or(1),
+        perpage.unwrap_or(100),
+        &v,
+    )
+    .await
+}
+
 // ──────────────────────────────────────────
 // 本地历史库（SQLite）
 // ──────────────────────────────────────────

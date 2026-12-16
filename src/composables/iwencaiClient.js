@@ -2,13 +2,14 @@
  * iwencaiClient — 问财凭证与查询的共享模块
  *
  * 供两处复用：
- * 1. useIwencaiRobot（问财独立窗口）
+ * 1. useIwencaiRobot（问财选股弹窗）
  * 2. skills/IwencaiSelect（AI 工具 stock_screener）
  *
  * 关键机制：问财接口需要 Cookie `v`（chameleon.js 本地生成）。
  * Tauri WebView 是真实浏览器环境，动态注入本地打包的 chameleon.js 即可生成有效 v。
  * - ensureV()：注入 chameleon.js → 轮询 document.cookie 读取 v（TTL 10 分钟）
- * - queryIwencai()：携带 v 调用 Rust get_iwencai_robot，403 风控自动换 v 重试一次
+ * - queryIwencai()：首屏查询（get-robot-data，perpage ≤100），403 风控自动换 v 重试一次
+ * - queryIwencaiPage()：服务端翻页（render 网关，携带首屏 meta.extra 上下文）
  * - 会话级查询缓存：相同问题（归一化）在缓存期内复用结果，避免 AI 重复调用触发限流
  */
 
@@ -95,30 +96,11 @@ function normalizeQuestion(q) {
   return String(q || "").replace(/\s+/g, "").toLowerCase();
 }
 
-/**
- * 问财自然语言选股查询（带会话缓存 + 403 自动换 v 重试）
- * @param {string} question 问财查询语句
- * @param {number} page 页码（服务端 page 实际被忽略，perpage ≤ 100）
- * @param {number} perpage 每页行数
- * @returns {Promise<Object>} 问财原始结果 { columns, datas, condition, token, rowCount, question }
- * @throws 非限流错误原样抛出；两次尝试均限流时抛出最后一次错误
- */
-export async function queryIwencai(question, page = 1, perpage = 50) {
-  // 缓存键必须包含 perpage：问财服务端忽略 page（翻页在本地进行），但 perpage 会改变
-  // 返回行数（窗口 50 行 / AI 工具 100 行）。若只按 question 做键，先发起的 perpage=50
-  // 会把结果写入缓存，导致 AI 只拿到 50 行却以为已获得完整列表。
-  const key = `${normalizeQuestion(question)}|${perpage}`;
-
-  // 会话缓存命中（含 AI 重复调用场景，避免触发限流）
-  const cached = queryCache.get(key);
-  if (cached && Date.now() - cached.ts < QUERY_CACHE_TTL) {
-    return cached.data;
-  }
-
-  let result;
+/** 带 v 重试的 Rust 调用：403 风控换新 v 后重试一次 */
+async function invokeWithVRetry(command, args) {
   try {
     const v = await ensureV();
-    result = await invoke("get_iwencai_robot", { question, page, perpage, v });
+    return await invoke(command, { ...args, v });
   } catch (e) {
     const msg = String(e);
     // 风控 403：同一 v 连续请求多次会触发 Nginx 限流（实测约 4-6 次后 403），
@@ -127,17 +109,61 @@ export async function queryIwencai(question, page = 1, perpage = 50) {
       resetV();
       await new Promise((r) => setTimeout(r, 1500));
       const v2 = await ensureV();
-      result = await invoke("get_iwencai_robot", { question, page, perpage, v: v2 });
-    } else {
-      throw e;
+      return await invoke(command, { ...args, v: v2 });
     }
+    throw e;
   }
+}
 
-  // 仅缓存成功结果；LRU 上限防无界增长
+/** 写入会话缓存（LRU 上限防无界增长） */
+function cacheResult(key, result) {
   if (queryCache.size >= QUERY_CACHE_MAX) {
     const oldest = queryCache.keys().next().value;
     if (oldest != null) queryCache.delete(oldest);
   }
   queryCache.set(key, { data: result, ts: Date.now() });
   return result;
+}
+
+/**
+ * 问财自然语言选股查询（带会话缓存 + 403 自动换 v 重试）
+ * @param {string} question 问财查询语句
+ * @param {number} page 页码（get-robot-data 服务端忽略 page，perpage ≤ 100）
+ * @param {number} perpage 每页行数
+ * @returns {Promise<Object>} 问财原始结果 { columns, datas, condition, token, rowCount, question, context }
+ * @throws 非限流错误原样抛出；两次尝试均限流时抛出最后一次错误
+ */
+export async function queryIwencai(question, page = 1, perpage = 50) {
+  // 缓存键必须包含 perpage：首屏接口 perpage 会改变返回行数（弹窗 100 行 / AI 工具 100 行）
+  const key = `${normalizeQuestion(question)}|${perpage}`;
+
+  // 会话缓存命中（含 AI 重复调用场景，避免触发限流）
+  const cached = queryCache.get(key);
+  if (cached && Date.now() - cached.ts < QUERY_CACHE_TTL) {
+    return cached.data;
+  }
+
+  const result = await invokeWithVRetry("get_iwencai_robot", { question, page, perpage });
+  return cacheResult(key, result);
+}
+
+/**
+ * 问财服务端翻页（render 网关）
+ * @param {object} context 首屏/上一页结果的 meta.extra 上下文
+ * @param {number} page 页码（从 1 开始）
+ * @param {number} perpage 每页行数（render 网关支持 >100）
+ * @returns {Promise<Object>} 同 queryIwencai 结果结构
+ */
+export async function queryIwencaiPage(context, page = 1, perpage = 100) {
+  if (!context || typeof context !== "object") {
+    throw new Error("问财翻页上下文缺失");
+  }
+  const key = `page|${normalizeQuestion(context.query)}|${context.token || ""}|${page}|${perpage}`;
+  const cached = queryCache.get(key);
+  if (cached && Date.now() - cached.ts < QUERY_CACHE_TTL) {
+    return cached.data;
+  }
+
+  const result = await invokeWithVRetry("get_iwencai_page", { context, page, perpage });
+  return cacheResult(key, result);
 }

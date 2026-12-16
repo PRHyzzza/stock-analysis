@@ -17,7 +17,7 @@ import BacktestModal from "./components/BacktestModal.vue";
 import CompareModal from "./components/CompareModal.vue";
 import MarketSentimentModal from "./components/MarketSentimentModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
-import IwencaiWindow from "./components/IwencaiWindow.vue";
+import IwencaiModal from "./components/IwencaiModal.vue";
 import { useWatchlist } from "./composables/useWatchlist";
 import { useQuoteLoader } from "./composables/useQuoteLoader";
 import { useKlineData } from "./composables/useKlineData";
@@ -43,12 +43,10 @@ const sidebarView = ref("watchlist");
 // ---- 迷你置顶模式（盯盘小窗）----
 // 迷你窗口以 ?mini=1 参数加载同一前端，渲染精简自选股列表
 const isMiniMode = new URLSearchParams(window.location.search).has("mini");
-// 问财选股窗口以 ?iwencai=1 参数加载同一前端，渲染独立选股界面
-const isIwencaiMode = new URLSearchParams(window.location.search).has("iwencai");
 const appWindow = getCurrentWindow();
 
-// ---- 子窗口管理（迷你/问财，复用已存在窗口）----
-const { openMiniWindow, openIwencaiWindow } = useChildWindows();
+// ---- 子窗口管理（迷你，复用已存在窗口）----
+const { openMiniWindow } = useChildWindows();
 
 // 自选列表组件引用（Ctrl+K 聚焦搜索框用）
 const stockListRef = ref(null);
@@ -124,12 +122,35 @@ const showGlobalAiModal = ref(false);
 function openGlobalAiModal() { showGlobalAiModal.value = true; }
 function closeGlobalAiModal() { showGlobalAiModal.value = false; }
 
-// 问财窗口"AI 分析这批股票"注入请求（{ question, total, columns, rows }）
+// 问财弹窗"AI 分析这批股票"注入请求（{ question, total, columns, rows }）
 const screeningRequest = ref(null);
 
-// ---- 问财选股（独立窗口 ?iwencai=1）----
+// ---- 问财选股弹窗 ----
+const showIwencaiModal = ref(false);
+function openIwencaiModal() { showIwencaiModal.value = true; }
+function closeIwencaiModal() { showIwencaiModal.value = false; }
 
-/** 问财窗口选中股票 → 主窗口联动选中并加载全部数据 */
+/** 问财弹窗「加入自选」→ 自选列表追加并刷新行情 */
+function handleIwencaiAddWatchlist(p) {
+  if (!p?.code) return;
+  addToWatchlist({
+    code: p.code,
+    market: p.market || "SH",
+    name: p.name || p.code,
+    price: 0, change: 0, changePct: 0,
+  });
+  refreshAllQuotes();
+}
+
+/** 问财弹窗「AI 分析这批股票」→ 打开全局 AI 并注入选股结果解读 */
+function handleIwencaiAiAnalyze(payload) {
+  if (payload?.question && payload?.rows?.length) {
+    screeningRequest.value = payload;
+    openGlobalAiModal();
+  }
+}
+
+/** 问财弹窗选中股票 → 主窗口联动选中并加载全部数据 */
 function selectIwencaiStock(stock) {
   // 清洗代码：问财返回的代码可能带市场后缀（如 "600519.SH"），
   // 必须剥离为纯数字，否则 Rust 端 to_tencent_code 会拼出 "sh600519.SH" 导致全部接口失败
@@ -309,6 +330,7 @@ function onKeydown(e) {
   if (e.key === "Escape") {
     closeTechModal();
     closeIchimokuScreener();
+    closeIwencaiModal();
     closeAiModal();
     closeGlobalAiModal();
     closeChipModal();
@@ -369,7 +391,7 @@ function sessionTick(fn) {
 
 /** 重新设置所有定时器（设置变更时调用） */
 function rescheduleTimers() {
-  if (isMiniMode || isIwencaiMode) return; // 子窗口自带独立刷新逻辑
+  if (isMiniMode) return; // 迷你子窗口自带独立刷新逻辑
   clearInterval(indicesTimer);
   clearInterval(quotesTimer);
   clearInterval(klineTimer);
@@ -399,9 +421,9 @@ function onVisibilityChange() {
 }
 
 watch(windowHidden, (hidden) => {
-  // 先上报给共享的降频入口：子窗口（迷你/问财）的轮询同样需要降频，故放在早退之前
+  // 先上报给共享的降频入口：迷你子窗口的轮询同样需要降频，故放在早退之前
   setWindowHidden(hidden);
-  if (isMiniMode || isIwencaiMode) return; // 子窗口自带独立刷新逻辑
+  if (isMiniMode) return; // 迷你子窗口自带独立刷新逻辑
   rescheduleTimers();
   // 恢复可见立即补刷一次（离开期间数据大概率已过期）；盘外数据不再变化，仍守「盘外零请求」
   if (!hidden && isMarketSession()) handleManualRefresh();
@@ -429,7 +451,7 @@ onMounted(() => {
   docHidden.value = document.hidden;
   setWindowHidden(windowHidden.value);
 
-  if (isMiniMode || isIwencaiMode) return; // 子窗口不执行主窗口逻辑（自带独立刷新）
+  if (isMiniMode) return; // 迷你子窗口不执行主窗口逻辑（自带独立刷新）
 
   document.addEventListener("keydown", onKeydown);
   // Rust 侧托盘隐藏事件 → 降频
@@ -443,33 +465,6 @@ onMounted(() => {
     if (stock) {
       selectStock(stock);
       appWindow.setFocus();
-    }
-  });
-  // 问财选股窗口选中股票 → 主窗口联动
-  listenTracked("iwencai-select-stock", (e) => {
-    if (e.payload?.code) {
-      selectIwencaiStock(e.payload);
-      appWindow.setFocus();
-    }
-  });
-  // 问财窗口「加入自选」→ 主窗口自选列表追加并刷新行情
-  listenTracked("iwencai-add-watchlist", (e) => {
-    const p = e.payload;
-    if (p?.code) {
-      addToWatchlist({
-        code: p.code,
-        market: p.market || "SH",
-        name: p.name || p.code,
-        price: 0, change: 0, changePct: 0,
-      });
-      refreshAllQuotes();
-    }
-  });
-  // 问财窗口「AI 分析这批股票」→ 打开全局 AI 并注入选股结果解读
-  listenTracked("iwencai-ai-analyze", (e) => {
-    if (e.payload?.question && e.payload?.rows?.length) {
-      screeningRequest.value = e.payload;
-      openGlobalAiModal();
     }
   });
   // 初始化 A 股交易日历（无 Key / 请求失败时静默降级为周末判断）
@@ -543,7 +538,7 @@ async function refreshAllQuotes() {
 onUnmounted(() => {
   // 可见性监听对所有窗口都注册过，先统一注销
   document.removeEventListener("visibilitychange", onVisibilityChange);
-  if (isMiniMode || isIwencaiMode) return;
+  if (isMiniMode) return;
   appUnmounted = true;
   document.removeEventListener("keydown", onKeydown);
   teardownShortcuts();
@@ -559,9 +554,6 @@ onUnmounted(() => {
 <template>
   <!-- 迷你盯盘小窗（?mini=1 参数加载） -->
   <MiniMode v-if="isMiniMode" />
-
-  <!-- 问财选股窗口（?iwencai=1 参数加载） -->
-  <IwencaiWindow v-else-if="isIwencaiMode" />
 
   <div v-else class="app">
     <!-- 自定义标题栏 -->
@@ -579,7 +571,7 @@ onUnmounted(() => {
       @refresh="handleManualRefresh"
       @open-settings="openSettingsModal"
       @open-global-ai="openGlobalAiModal"
-      @open-iwencai="openIwencaiWindow"
+      @open-iwencai="openIwencaiModal"
       @open-compare="openCompareModal"
       @open-ichimoku-screener="openIchimokuScreener"
       @open-sentiment="openSentimentModal"
@@ -653,6 +645,15 @@ onUnmounted(() => {
       @close="closeIchimokuScreener"
       @select-stock="handleIchimokuSelect"
       @add-watchlist="handleIchimokuAddWatchlist"
+    />
+
+    <!-- 问财选股弹窗 -->
+    <IwencaiModal
+      :show="showIwencaiModal"
+      @close="closeIwencaiModal"
+      @select-stock="selectIwencaiStock"
+      @add-watchlist="handleIwencaiAddWatchlist"
+      @ai-analyze="handleIwencaiAiAnalyze"
     />
 
     <!-- AI 分析弹窗 -->

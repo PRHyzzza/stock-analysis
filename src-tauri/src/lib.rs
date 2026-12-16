@@ -122,6 +122,7 @@ pub fn run() {
             commands::web_search,
             commands::web_fetch,
             commands::get_iwencai_robot,
+            commands::get_iwencai_page,
             commands::get_app_version,
             commands::check_for_update,
             commands::record_alert_events,

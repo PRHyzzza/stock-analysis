@@ -1,5 +1,5 @@
 /**
- * 子窗口管理 — 迷你盯盘小窗 / 问财选股窗口
+ * 子窗口管理 — 迷你盯盘小窗
  * 打开或聚焦已存在窗口（Tauri 单实例子窗口按 label 复用）
  */
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
@@ -24,23 +24,5 @@ export function useChildWindows() {
     });
   }
 
-  /** 打开/聚焦问财选股窗口 */
-  async function openIwencaiWindow() {
-    const existing = await WebviewWindow.getByLabel("iwencai");
-    if (existing) {
-      existing.setFocus();
-      return;
-    }
-    await new WebviewWindow("iwencai", {
-      url: `${window.location.origin}${window.location.pathname}?iwencai=1`,
-      title: "问财选股",
-      width: 960,
-      height: 720,
-      minWidth: 640,
-      minHeight: 480,
-      resizable: true,
-    });
-  }
-
-  return { openMiniWindow, openIwencaiWindow };
+  return { openMiniWindow };
 }
