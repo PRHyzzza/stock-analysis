@@ -31,14 +31,3 @@ export function recordAlertEvent(meta) {
     ],
   });
 }
-
-/**
- * 落自选变更
- * @param {"add"|"remove"} action
- * @param {string} code
- * @param {string} [name]
- */
-export function recordWatchlistChange(action, code, name = "") {
-  if (!action || !code) return;
-  fire("record_watchlist_change", { action, code, name: name || "" });
-}

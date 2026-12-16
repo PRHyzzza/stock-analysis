@@ -201,7 +201,6 @@ pub struct DbStats {
     pub kline_last_date: String,
     pub money_rows: i64,
     pub alert_rows: i64,
-    pub watchlist_rows: i64,
     /// 各事件表的今日（UTC+8）条数，用于区分「累计」与「今天真的发生过」
     #[serde(default)]
     pub alert_rows_today: i64,

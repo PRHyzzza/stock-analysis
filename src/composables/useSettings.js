@@ -28,7 +28,7 @@ const DEFAULTS = {
   klineShow30DayHL: true,
 
   // ── AI ──
-  aiModel: "deepseek-v4-flash",
+  aiModel: "deepseek-flash",
   aiThinkingEnabled: true,
   aiReasoningEffort: "high",  // "low" | "high" | "max"
   aiWebSearchEnabled: true,   // 联网搜索（东方财富新闻库，免费）

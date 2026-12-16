@@ -1,5 +1,4 @@
 import { ref, watch } from "vue";
-import { invoke } from "@tauri-apps/api/core";
 import { getMergedTools, getMergedToolImpl } from "../skills/index.js";
 import { PICKS_MARKER } from "../skills/StockPicks.js";
 import { buildSystemPrompt, serializeContext, MARKET_RULES, getSkillsPromptCached, beijingTimeMinute } from "./aiContext.js";
@@ -12,7 +11,6 @@ import { loadStockMessages, saveStockMessages, isStockInWatchlist } from "./aiMe
 // 仅依赖本机文件系统权限保护；共享账号/远程调试场景请自行评估。
 // 修复方向（未实现）：改用系统钥匙串（tauri-plugin-stronghold / keyring）存 Key。
 const API_KEY_KEY = "stock-analysis-ai-api-key";
-const MODEL_KEY = "stock-analysis-ai-model";
 const THINKING_ENABLED_KEY = "stock-analysis-ai-thinking";
 const REASONING_EFFORT_KEY = "stock-analysis-ai-effort";
 
@@ -31,11 +29,6 @@ function safeSetItem(key, value) {
     localStorage.setItem(key, value);
   } catch { /* ignore quota errors */ }
 }
-
-/** 可用模型列表（value → label）；默认值与 useSettings.DEFAULTS.aiModel 保持一致，避免首屏模型名空 */
-const AVAILABLE_MODELS = [
-  { value: "deepseek-flash", label: "DeepSeek Flash" }
-];
 
 // ============ 从 Skills 架构加载工具 ============
 
@@ -111,7 +104,8 @@ const GLOBAL_CHAT_KEY = "__global__";
 
 export function useAiAnalysis(globalMode = false) {
   const currentStockCode = ref(globalMode ? GLOBAL_CHAT_KEY : null);
-  const currentModel = ref(safeGetItem(MODEL_KEY) || settings.aiModel);
+  // 模型唯一来源是设置项（Settings → AI），弹窗不再单独维护模型选择
+  const currentModel = ref(settings.aiModel || "deepseek-flash");
   const thinkingEnabled = ref(
     safeGetItem(THINKING_ENABLED_KEY) !== null
       ? safeGetItem(THINKING_ENABLED_KEY) !== "false"
@@ -133,7 +127,7 @@ export function useAiAnalysis(globalMode = false) {
     return buildTools(webSearchEnabled.value);
   }
 
-  // 设置变更时同步到 AI 状态（SettingsModal → AiModelControls）
+  // 设置变更时同步到 AI 状态
   watch(() => settings.aiModel, (m) => { if (m) currentModel.value = m; });
   watch(() => settings.aiThinkingEnabled, (v) => { thinkingEnabled.value = v; });
   watch(() => settings.aiReasoningEffort, (v) => { if (v) reasoningEffort.value = v; });
@@ -408,12 +402,6 @@ export function useAiAnalysis(globalMode = false) {
     }
   }
 
-  function setModel(model) {
-    currentModel.value = model;
-    settings.aiModel = model;
-    safeSetItem(MODEL_KEY, model);
-  }
-
   function setThinkingEnabled(enabled) {
     thinkingEnabled.value = enabled;
     settings.aiThinkingEnabled = enabled;
@@ -455,19 +443,6 @@ export function useAiAnalysis(globalMode = false) {
     return sendMessage(text, null, contextData, { injected: true });
   }
 
-  /** 非流式调用（兼容旧逻辑，不再使用） */
-  async function callLlm(messagesList) {
-    const { tools } = activeTools();
-    return await invoke("call_llm", {
-      apiKey: apiKey.value,
-      model: currentModel.value,
-      messages: messagesList,
-      tools,
-      reasoningEffort: reasoningEffort.value,
-      thinkingEnabled: thinkingEnabled.value,
-    });
-  }
-
   /**
    * 流式调用（已拆分到 llmClient.js，此处为适配封装）
    */
@@ -491,12 +466,9 @@ export function useAiAnalysis(globalMode = false) {
     error,
     apiKey,
     currentStockCode,
-    currentModel,
     thinkingEnabled,
     reasoningEffort,
-    availableModels: AVAILABLE_MODELS,
     setApiKey,
-    setModel,
     setThinkingEnabled,
     setReasoningEffort,
     setWebSearchEnabled,

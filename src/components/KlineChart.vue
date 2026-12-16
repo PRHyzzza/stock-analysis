@@ -20,8 +20,6 @@ const props = defineProps({
   loading: { type: Boolean, default: false },
   period: { type: String, default: "day" },
   markers: { type: Array, default: () => [] },
-  signalMarkers: { type: Array, default: () => [] },
-  code: { type: String, default: "" },
   /** 最近一次成功获取 K 线的时间戳（ms）；0 = 未获取过 */
   fetchedAt: { type: Number, default: 0 },
   /** 最近一次刷新失败：当前展示的是旧数据 */
@@ -40,8 +38,6 @@ let chart = null;
 let candleSeries = null;
 let volumeSeries = null;
 let markersPlugin = null;
-/** T+0 信号标记插件 */
-let signalMarkersPlugin = null;
 /** 30日高低价线引用 */
 let highPriceLine = null;
 let lowPriceLine = null;
@@ -305,9 +301,6 @@ function initChart() {
   // 创建标记插件（自选标记）
   markersPlugin = createSeriesMarkers(candleSeries);
 
-  // 创建 T+0 信号标记插件
-  signalMarkersPlugin = createSeriesMarkers(candleSeries);
-
   // 响应式 resize
   const observer = new ResizeObserver(() => {
     if (chartContainer.value && chart) {
@@ -450,17 +443,6 @@ function updateChartData(newData) {
     }
   }
 
-  // 渲染 T+0 信号标记
-  if (signalMarkersPlugin) {
-    if (props.signalMarkers && props.signalMarkers.length > 0) {
-      signalMarkersPlugin.setMarkers(
-        props.signalMarkers.map((m) => ({ ...m, time: toChartTime(m.time) }))
-      );
-    } else {
-      signalMarkersPlugin.setMarkers([]);
-    }
-  }
-
   // 一目均衡表叠加
   updateIchimoku(newData);
 
@@ -503,7 +485,6 @@ watch(
         delete maSeries[k];
       });
       markersPlugin?.setMarkers([]);
-      signalMarkersPlugin?.setMarkers([]);
       clearIchimoku();
     }
   },
@@ -528,23 +509,6 @@ watch(
         );
       } else {
         markersPlugin.setMarkers([]);
-      }
-    }
-  },
-  { deep: true }
-);
-
-// T+0 信号标记独立更新
-watch(
-  () => props.signalMarkers,
-  (markers) => {
-    if (signalMarkersPlugin) {
-      if (markers && markers.length > 0) {
-        signalMarkersPlugin.setMarkers(
-          markers.map((m) => ({ ...m, time: toChartTime(m.time) }))
-        );
-      } else {
-        signalMarkersPlugin.setMarkers([]);
       }
     }
   },
@@ -577,7 +541,6 @@ onUnmounted(() => {
     candleSeries = null;
     volumeSeries = null;
     markersPlugin = null;
-    signalMarkersPlugin = null;
     highPriceLine = null;
     lowPriceLine = null;
     Object.keys(maSeries).forEach((k) => delete maSeries[k]);

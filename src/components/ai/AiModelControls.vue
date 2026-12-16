@@ -2,16 +2,13 @@
 /**
  * AiModelControls.vue — AI 分析弹窗头部控件组
  *
- * 包含：模型下拉选择器、思考链开关、推理深度选择器
+ * 包含：思考链开关、联网开关、推理深度选择器；模型由设置页（设置 → AI）统一选择
  * 从 AiAnalysisModal.vue 分离，保持独立状态管理。
  */
-import { ref, onMounted, onUnmounted } from "vue";
+import { ref, computed, onMounted, onUnmounted } from "vue";
 import { useAiAnalysis } from "../../composables/useAiAnalysis.js";
 
 const {
-  currentModel,
-  availableModels,
-  setModel,
   thinkingEnabled,
   reasoningEffort,
   setThinkingEnabled,
@@ -21,22 +18,18 @@ const {
 } = useAiAnalysis();
 
 // ── 自定义下拉状态 ──
-const modelOpen = ref(false);
 const effortOpen = ref(false);
-const modelBtnRef = ref(null);
 const effortBtnRef = ref(null);
-const modelMenuRef = ref(null);
 const effortMenuRef = ref(null);
 
-function toggleModel() { modelOpen.value = !modelOpen.value; effortOpen.value = false; }
-function toggleEffort() { effortOpen.value = !effortOpen.value; modelOpen.value = false; }
-function selectModel(m) { setModel(m.value); modelOpen.value = false; }
+function toggleEffort() { effortOpen.value = !effortOpen.value; }
 function selectEffort(e) { setReasoningEffort(e); effortOpen.value = false; }
 
+/** 推理深度文案（low/high/max 与设置页一致） */
+const EFFORT_LABELS = { low: "低推理", high: "高推理", max: "最大推理" };
+const effortLabel = computed(() => EFFORT_LABELS[reasoningEffort.value] || "高推理");
+
 function onWindowClick(e) {
-  if (modelBtnRef.value && !modelBtnRef.value.contains(e.target) && modelMenuRef.value && !modelMenuRef.value.contains(e.target)) {
-    modelOpen.value = false;
-  }
   if (effortBtnRef.value && !effortBtnRef.value.contains(e.target) && effortMenuRef.value && !effortMenuRef.value.contains(e.target)) {
     effortOpen.value = false;
   }
@@ -48,31 +41,6 @@ onUnmounted(() => window.removeEventListener("click", onWindowClick, true));
 
 <template>
   <div class="header-controls">
-    <!-- 模型选择 -->
-    <div class="ctrl-dropdown" :class="{ open: modelOpen }">
-      <button
-        ref="modelBtnRef"
-        class="ctrl-select ctrl-model"
-        @click.stop="toggleModel"
-        :title="availableModels.find(m => m.value === currentModel)?.label"
-      >
-        <span class="ctrl-select-label">{{ availableModels.find(m => m.value === currentModel)?.label }}</span>
-        <svg class="ctrl-select-arrow" width="8" height="5" viewBox="0 0 8 5"><path d="M1 1l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-      </button>
-      <div v-if="modelOpen" ref="modelMenuRef" class="ctrl-menu">
-        <button
-          v-for="m in availableModels"
-          :key="m.value"
-          class="ctrl-menu-item"
-          :class="{ active: m.value === currentModel }"
-          @click.stop="selectModel(m)"
-        >
-          <span class="ctrl-menu-label">{{ m.label }}</span>
-          <svg v-if="m.value === currentModel" class="ctrl-menu-check" width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l2.5 2.5L10 3" stroke="var(--rust)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-        </button>
-      </div>
-    </div>
-
     <!-- 思考开关 -->
     <label class="ctrl-toggle" title="启用思考链（reasoning）">
       <input
@@ -107,29 +75,22 @@ onUnmounted(() => window.removeEventListener("click", onWindowClick, true));
         ref="effortBtnRef"
         class="ctrl-select ctrl-effort"
         @click.stop="toggleEffort"
-        :title="reasoningEffort === 'max' ? '最大推理' : '高推理'"
+        :title="effortLabel"
       >
-        <span class="ctrl-select-label">{{ reasoningEffort === 'max' ? '最大推理' : '高推理' }}</span>
+        <span class="ctrl-select-label">{{ effortLabel }}</span>
         <svg class="ctrl-select-arrow" width="8" height="5" viewBox="0 0 8 5"><path d="M1 1l3 3 3-3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
       </button>
       <div v-if="effortOpen" ref="effortMenuRef" class="ctrl-menu">
         <button
+          v-for="key in ['low', 'high', 'max']"
+          :key="key"
           class="ctrl-menu-item"
-          :class="{ active: reasoningEffort === 'high' }"
-          @click.stop="selectEffort('high')"
+          :class="{ active: reasoningEffort === key }"
+          @click.stop="selectEffort(key)"
         >
-          <span class="ctrl-menu-label">高推理</span>
-          <span class="ctrl-menu-desc">响应更快</span>
-          <svg v-if="reasoningEffort === 'high'" class="ctrl-menu-check" width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l2.5 2.5L10 3" stroke="var(--rust)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
-        </button>
-        <button
-          class="ctrl-menu-item"
-          :class="{ active: reasoningEffort === 'max' }"
-          @click.stop="selectEffort('max')"
-        >
-          <span class="ctrl-menu-label">最大推理</span>
-          <span class="ctrl-menu-desc">深度更强</span>
-          <svg v-if="reasoningEffort === 'max'" class="ctrl-menu-check" width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l2.5 2.5L10 3" stroke="var(--rust)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          <span class="ctrl-menu-label">{{ EFFORT_LABELS[key] }}</span>
+          <span class="ctrl-menu-desc">{{ { low: '最快', high: '响应更快', max: '深度更强' }[key] }}</span>
+          <svg v-if="reasoningEffort === key" class="ctrl-menu-check" width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l2.5 2.5L10 3" stroke="var(--rust)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
         </button>
       </div>
     </div>
@@ -184,7 +145,6 @@ onUnmounted(() => window.removeEventListener("click", onWindowClick, true));
   transition: transform var(--transition-base);
 }
 .ctrl-dropdown.open .ctrl-select-arrow { transform: rotate(180deg); }
-.ctrl-model { width: 130px; }
 .ctrl-effort {
   width: 78px; color: var(--rust);
   background: var(--apricot-wash);

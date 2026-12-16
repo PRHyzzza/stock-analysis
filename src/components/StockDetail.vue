@@ -254,7 +254,6 @@ const sinceAddedPct = computed(() => {
           :loading="klineLoading"
           :period="klinePeriod"
           :markers="chartMarkers"
-          :code="selectedStock?.code ?? ''"
           :fetched-at="klineFetchedAt"
           :stale="klineStale"
           @change-period="emit('change-kline-period', $event)"

@@ -1,6 +1,6 @@
 //! 本地历史库（SQLite / rusqlite）
 //!
-//! 落库内容：行情快照 / 日K（按周期）/ 资金流向 / 信号事件 / 提醒事件 / 自选变更
+//! 落库内容：行情快照 / 日K（按周期）/ 资金流向 / 提醒事件
 //!
 //! 设计约束（见 PROJECT.md 约定 18）：
 //!   - 库未初始化或 SQL 失败时只打印 stderr，**绝不影响**原命令返回（落库是尽力而为的旁路）
@@ -22,12 +22,13 @@ use crate::types::{
 const DB_FILENAME: &str = "stock-analysis.db";
 /// v2：为各表的 ts 列补索引（prune 的 `DELETE ... WHERE ts < ?` 走全表扫描）
 /// v3：删除 signal_event（「历史信号胜率」面板移除后该表已无读取方）
-const SCHEMA_VERSION: i64 = 3;
+/// v4：删除 watchlist_change（只写无读，已无任何展示方）
+const SCHEMA_VERSION: i64 = 4;
 /// 同一只股票的行情快照最小写入间隔（秒）
 const QUOTE_MIN_INTERVAL_SECS: i64 = 60;
 /// 行情快照保留天数
 const QUOTE_RETENTION_DAYS: i64 = 30;
-/// 事件类表（信号/提醒/自选变更）保留天数
+/// 事件类表（提醒）保留天数
 const EVENT_RETENTION_DAYS: i64 = 180;
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
@@ -149,21 +150,15 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         );
         CREATE INDEX IF NOT EXISTS idx_alert_event_code ON alert_event(code, date);
 
-        CREATE TABLE IF NOT EXISTS watchlist_change (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            ts INTEGER NOT NULL, date TEXT NOT NULL,
-            action TEXT NOT NULL DEFAULT '', code TEXT NOT NULL, name TEXT NOT NULL DEFAULT ''
-        );
-        CREATE INDEX IF NOT EXISTS idx_watchlist_change_code ON watchlist_change(code, ts);
-
         -- v2：清理任务按 ts 范围删除，主键 (code, ts) 与 (code, date) 索引都用不上 ts，
         -- 旧库升级到 v2 时在这里补建（CREATE INDEX IF NOT EXISTS 保证可重复执行）
         CREATE INDEX IF NOT EXISTS idx_quote_snapshot_ts ON quote_snapshot(ts);
         CREATE INDEX IF NOT EXISTS idx_alert_event_ts ON alert_event(ts);
-        CREATE INDEX IF NOT EXISTS idx_watchlist_change_ts ON watchlist_change(ts);
 
         -- v3：signal_event 已废弃（历史信号胜率面板移除后无读取方），升级时连同其索引一并删除
         DROP TABLE IF EXISTS signal_event;
+        -- v4：watchlist_change 只写无读（无任何展示方），升级时删除旧表
+        DROP TABLE IF EXISTS watchlist_change;
         "#,
     )?;
 
@@ -175,9 +170,7 @@ fn prune(conn: &Connection) -> rusqlite::Result<()> {
     let quote_cutoff = now_secs() - QUOTE_RETENTION_DAYS * 86400;
     let event_cutoff = now_secs() - EVENT_RETENTION_DAYS * 86400;
     conn.execute("DELETE FROM quote_snapshot WHERE ts < ?1", params![quote_cutoff])?;
-    for table in ["alert_event", "watchlist_change"] {
-        conn.execute(&format!("DELETE FROM {table} WHERE ts < ?1"), params![event_cutoff])?;
-    }
+    conn.execute("DELETE FROM alert_event WHERE ts < ?1", params![event_cutoff])?;
     Ok(())
 }
 
@@ -445,22 +438,6 @@ pub fn record_alert_events(events: &[AlertEventInput]) -> Result<usize, String> 
     })
 }
 
-/// 落自选变更
-pub fn record_watchlist_change(action: &str, code: &str, name: &str) -> Result<(), String> {
-    if code.is_empty() {
-        return Ok(());
-    }
-    let now = now_secs();
-    fallible("自选变更", |conn| {
-        conn.execute(
-            "INSERT INTO watchlist_change (ts, date, action, code, name)
-             VALUES (?1, date('now', '+8 hours'), ?2, ?3, ?4)",
-            params![now, action, code, name],
-        )?;
-        Ok(())
-    })
-}
-
 // ---------------------------------------------------------------- 查询
 
 /// 读取本地 K 线（按日期升序，最多 limit 根，取最近 limit 根）
@@ -565,7 +542,6 @@ pub fn stats() -> Result<DbStats, String> {
             )?,
             alert_first_date: scalar_str(conn, "SELECT MIN(date) FROM alert_event")?,
             alert_last_date: scalar_str(conn, "SELECT MAX(date) FROM alert_event")?,
-            watchlist_rows: scalar_i64(conn, "SELECT COUNT(*) FROM watchlist_change")?,
         })
     })?;
 
@@ -598,7 +574,6 @@ mod tests {
         for index in [
             "idx_quote_snapshot_ts",
             "idx_alert_event_ts",
-            "idx_watchlist_change_ts",
         ] {
             let count: i64 = conn
                 .query_row(
@@ -630,7 +605,6 @@ mod tests {
             "kline",
             "money_flow",
             "alert_event",
-            "watchlist_change",
         ] {
             let count: i64 = conn
                 .query_row(
@@ -673,6 +647,35 @@ mod tests {
             )
             .expect("查询表失败");
         assert_eq!(exists_after, 0, "迁移后 signal_event 应被删除");
+    }
+
+    #[test]
+    fn migrate_drops_watchlist_change() {
+        // v4 起 watchlist_change 已废弃（只写无读）：新库不建，旧库升级删表
+        let conn = mem_conn();
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'watchlist_change'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询表失败");
+        assert_eq!(exists, 0, "watchlist_change 不应存在");
+
+        conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS watchlist_change (id INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL);",
+        )
+        .expect("重建旧表失败");
+        conn.execute_batch("PRAGMA user_version = 3").expect("回退版本失败");
+        migrate(&conn).expect("迁移失败");
+        let exists_after: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'watchlist_change'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询表失败");
+        assert_eq!(exists_after, 0, "迁移后 watchlist_change 应被删除");
     }
 
     #[test]

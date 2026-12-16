@@ -15,6 +15,7 @@ import {
   parseIwencaiCode,
 } from "../composables/useIwencaiRobot";
 import { ichimoku, threeRolesSeries } from "../utils/ichimoku.js";
+import { useSettings } from "../composables/useSettings.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -22,6 +23,7 @@ const props = defineProps({
 const emit = defineEmits(["close", "select-stock", "add-watchlist", "ai-analyze"]);
 
 const { data, loading, error, vError, search, goPage, warmV } = useIwencaiRobot();
+const { state: settings } = useSettings();
 
 const question = ref("");
 const page = ref(1);
@@ -273,7 +275,7 @@ async function optimizeQuery() {
   aiHint.value = "";
   aiHintOk.value = false;
   try {
-    const model = safeGet("stock-analysis-ai-model") || "deepseek-v4-flash";
+    const model = settings.aiModel || "deepseek-flash";
     const prompt =
       `你是问财选股查询优化助手。用户输入了选股条件，请理解他的意图，` +
       `把条件改写为更专业、更完整的问财查询语句。\n\n` +

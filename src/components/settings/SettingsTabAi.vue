@@ -39,7 +39,7 @@ function clearKey() {
       <label class="setting-row">
         <span>默认模型</span>
         <select v-model="state.aiModel" class="select">
-          <option value="deepseek-v4-flash">DeepSeek V4 Flash (更快)</option>
+          <option value="deepseek-flash">DeepSeek Flash (更快)</option>
           <option value="deepseek-v4-pro">DeepSeek V4 Pro (更准)</option>
         </select>
       </label>

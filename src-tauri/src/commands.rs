@@ -491,19 +491,6 @@ pub async fn record_alert_events(events: Vec<AlertEventInput>) -> Result<usize, 
     .await
 }
 
-/// 落自选变更（action: add / remove）
-#[tauri::command]
-pub async fn record_watchlist_change(
-    action: String,
-    code: String,
-    name: String,
-) -> Result<(), String> {
-    blocking("自选变更落库", move || {
-        db::record_watchlist_change(&action, &code, &name)
-    })
-    .await
-}
-
 /// 读取本地历史 K 线（由 get_stock_kline 落库；本地不足时返回已有部分，由前端决定是否补拉）
 #[tauri::command]
 pub async fn get_kline_history(

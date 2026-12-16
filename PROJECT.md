@@ -36,7 +36,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 模式：每个 composable 返回 `{ data, loading, load(), ... }`，App.vue 统一调用、props 下发。
 
-**旁路落库**：`commands.rs` 在行情/K线/资金成功返回时顺手写库（失败静默不阻断，§4.4 / §7.18）；前端另经 `utils/history.js` 写信号/提醒/自选变更事件。
+**旁路落库**：`commands.rs` 在行情/K线/资金成功返回时顺手写库（失败静默不阻断，§4.4 / §7.18）；前端另经 `utils/history.js` 写提醒事件。
 
 ## 3. 前端模块
 
@@ -123,7 +123,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 4. Rust 后端
 
-### 4.1 Tauri 命令（44 个）
+### 4.1 Tauri 命令（43 个）
 
 | 命令 | 数据源 | 说明 |
 |------|--------|------|
@@ -140,7 +140,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `get_iwencai_robot` | 问财 | 选股首屏（Cookie v + 浏览器头；page 忽略，perpage ≤100；返回 meta.extra 上下文） |
 | `get_iwencai_page` | 问财 | 选股翻页（render 网关 JSON：meta.extra + page/perpage/token；perpage 实测可到 500） |
 | `get_app_version` / `check_for_update` | 本地 / GitHub | 版本 / 更新（直连失败回退系统代理） |
-| `record_alert_events` / `record_watchlist_change` | 本地库 | 前端上报提醒触发 / 自选变更（均不去重，§4.4） |
+| `record_alert_events` | 本地库 | 前端上报提醒触发（不去重，§4.4） |
 | `get_kline_history` / `get_kline_codes` / `get_db_stats` | 本地库 | 回测读日 K（升序，≤2000 根）/ 某周期 ≥N 根的代码清单（带最近快照名称，供一目选股）/ 库概况（行数、只数、日期跨度、大小、事件今日条数、`alertRowsDistinct`） |
 | `sync_market_dump` | 同花顺 Fuyao dump | 全市场 10 年日 K（约 180MB）+ 复权因子 Parquet：流式下载 → 本地前复权 → 分批写 `kline(day)`；进度走事件 `market-dump-progress` |
 | `get_anomaly_analysis` / `get_abnormal_monitor` | 同花顺 Fuyao | 个股当日异动解读（代码缺省取全市场列表；批量 ≤50）/ 异动监控名单 |
@@ -183,7 +183,7 @@ A 股:  600xxx/900xxx(沪B) → SH / sh | 其他 → SZ / sz
 ```rust
 static DB: OnceLock<Mutex<Connection>>   // 单连接 + WAL；命令层一律经 spawn_blocking（§7.32）
 init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prune()
-// user_version: v1 初始表 → v2 四表补 ts 索引 → v3 删废弃的 signal_event 表
+// user_version: v1 初始表 → v2 四表补 ts 索引 → v3 删废弃的 signal_event 表 → v4 删只写无读的 watchlist_change 表
 ```
 
 | 表 | 主键 / 去重 | 保留 |
@@ -191,9 +191,9 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 | `quote_snapshot` | (code, ts)，写入按 code **60s 节流** | 30 天 |
 | `kline` | (code, period, date)，整表 upsert | 全量（≤2000 根/次读取） |
 | `money_flow` | (code, date)（当日快照 + 历史行同表） | 全量 |
-| `alert_event` / `watchlist_change` | 自增（不去重） | 180 天 |
+| `alert_event` | 自增（不去重） | 180 天 |
 
-- 写入：`record_quotes` / `record_kline` / `import_kline_batch`（dump 批量导入，整批一个事务）/ `record_money_flow(_history)` / `record_alert_events` / `record_watchlist_change`；查询：`query_kline` / `kline_codes`（按周期分组、过滤最少根数，带最近快照名称）/ `stats()`。
+- 写入：`record_quotes` / `record_kline` / `import_kline_batch`（dump 批量导入，整批一个事务）/ `record_money_flow(_history)` / `record_alert_events`；查询：`query_kline` / `kline_codes`（按周期分组、过滤最少根数，带最近快照名称）/ `stats()`。
 - **旁路为准**（§7.18）：自动落库 `void`（失败只 stderr）；`record_*_events` 前端 `history.js` 一律 `.catch` 吞掉；全库不引 chrono，日期由 SQL `date('now','+8 hours')` 生成。
 - 事务：`conn.unchecked_transaction()` + 语句块 `{}` 包住 `prepare`，须先于 `tx.commit()` 出作用域（否则借用冲突）。
 - 回测数据来自 `kline` 表（K 线刷新自然增厚）；远端只给 120 根，首次回测需点「同步更多历史」补齐；一目选股弹窗的「同步全市场日K」可用 dump 一次填满全市场 10 年日 K（库约 1GB）。
@@ -271,7 +271,7 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
 17. **窗口不可见必降频**: 隐藏信号双来源 `document.visibilitychange` + Rust `main-window-hidden`/`-shown`（WebView2 的 `visibilityState` 不随窗口隐藏同步）；新增轮询一律走 `utils/refreshInterval.js`（§7.29）
 18. **本地历史库是旁路**: 自动落库失败绝不能影响行情返回或提醒（`db.rs` 只 eprintln；前端 `history.js` 一律吞掉）；新增埋点写 `db.rs` + 命令转发
 19. **回测口径必须如实标注**: `useSignalBacktest` 只回测日线级规则（T+0/陷阱/量价依赖分时，无法用日 K 回测）；规则三组共 19 条（超短线 9 / 趋势 8 / 量价 2），持有期 1/3/5/10/20/30 日。UI/文档须声明「非重叠交易 + 固定持有期 + 不含日内信号 + 样本 <10 仅供参考」。三条防误读：① `excess` = 规则均收 − `benchmark[N]`（同区间无信号逐日买入持有 N 日），面板须同屏给基准值；② `winRateLower` 是 Wilson 95% 下界，**禁只用裸胜率排序**（排序主键为超额，样本 <10 沉底）；③ `avgMfe`/`avgMae` 只统计入场后 `i+1~i+hold`。「当前状态」区只含这 19 条、只看末根 K 线、须与历史统计视觉分开
-20. **信号事件表已删除**: `signal_event` 表 v3 删除，`history.js` 不再上报信号、后端 `record_signal_events`/`buildSignalEvents` 移除；信号仍实时计算展示，只是不落库（见 §7.26/27）
+20. **信号事件表已删除**: `signal_event` 表 v3 删除，`history.js` 不再上报信号、后端 `record_signal_events`/`buildSignalEvents` 移除；信号仍实时计算展示，只是不落库（见 §7.26/27）。`watchlist_change` 同理 v4 删除（只写无读，无任何展示方）
 21. **K线周期口径**: `klineData` 共享且可切周期（m5/m15/m30/m60/day/week/month），消费方必须显式带周期、标签取自 `utils/klinePeriod.js`，禁硬编码「日K / 5 日均线」；只吃日K的逻辑（T+0 趋势、MACD 背离）走 `klineCache` 日K缓存，取不到就跳过并披露。全市场 dump 是**未复权**价，入库前必须用复权因子做前复权（同花顺加减法口径），禁把未复权价直接混进 `kline`
 22. **筹码口径必须如实标注**: 筹码是「成交量按价格分布」的**估算**；换手率衰减只在日K+取到换手率时启用（`chipOptionsFromQuote`，衰减系数默认 1，各根换手率由量比折算、无需流通股本），未启用（分钟/周/月、缺换手率、停牌）须说清「未做换手率衰减、老筹码偏高」，启用的标出所用最新换手率；UI 与 AI 均按 `chipData.decayed` 取文案，禁无标注展示筹码峰/获利比例
 23. **（已移除）持仓模块**: `usePositions`/`PositionModal`/`PositionForm`/成本线/持仓提醒与 `get_fx_rate` 均删除（§7.9）

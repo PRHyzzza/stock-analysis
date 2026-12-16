@@ -1,5 +1,4 @@
 import { ref, computed, watch } from "vue";
-import { recordWatchlistChange } from "../utils/history";
 
 const STORAGE_KEY = "stock-analysis-watchlist";
 
@@ -73,7 +72,6 @@ function addToWatchlist(stock) {
       addedPrice: stock.price > 0 ? stock.price : undefined,
     },
   ];
-  recordWatchlistChange("add", stock.code, stock.name);
 }
 
 /**
@@ -97,14 +95,11 @@ function addManyToWatchlist(stocks) {
   }
   if (!added.length) return [];
   watchlist.value = [...watchlist.value, ...added];
-  for (const s of added) recordWatchlistChange("add", s.code, s.name);
   return added;
 }
 
   function removeFromWatchlist(code) {
-    const removed = watchlist.value.find((s) => s.code === code);
     watchlist.value = watchlist.value.filter((s) => s.code !== code);
-    if (removed) recordWatchlistChange("remove", code, removed.name);
     if (selectedStock.value?.code === code) {
       selectedStock.value = watchlist.value[0] || null;
     }
