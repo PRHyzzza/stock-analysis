@@ -77,7 +77,7 @@ export const SIGNAL_BOTTOM_DIV = "#16a085"; // 底背离
 /** 资金流柱 / 均线（MoneyFlowChart） */
 export const FLOW_MA = "#8b5cf6";
 
-/** 品牌主色（= main.css 的 --rust）：对比图的恒生线等 */
+/** 品牌主色（= main.css 的 --rust） */
 export const RUST = "#5d2a1a";
 
 /** 把十六进制色按给定透明度转成 rgba（图表线条淡出用） */

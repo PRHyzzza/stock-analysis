@@ -477,109 +477,6 @@ fn parse_kline_items(klines: &[serde_json::Value]) -> Vec<KlineItem> {
         .collect()
 }
 
-/// 把日期 `YYYY-MM-DD` 的年份替换为 `year`（用于分段窗口的边界）
-fn splice_year(date: &str, year: i32) -> String {
-    if date.len() >= 5 {
-        format!("{:04}{}", year, &date[4..])
-    } else {
-        date.to_string()
-    }
-}
-
-/// 按 start/end 区间取一次 fqkline 日线（腾讯单次结果约 ≤2000 根）。
-/// `t_code` 直接用腾讯格式（如 `hkHSI`），不能走 `to_tencent_code`（会剥 `hk` → `szHSI`）。
-async fn fetch_fqkline_range(
-    t_code: &str,
-    period: &str,
-    from: &str,
-    to: &str,
-    count: u32,
-) -> Result<Vec<KlineItem>, String> {
-    let period = normalize_period(period)?;
-    let client = super::build_http_client()?;
-    let url = format!(
-        "https://ifzq.gtimg.cn/appstock/app/fqkline/get?param={},{},{},{},{},qfq",
-        t_code, period, from, to, count
-    );
-    let resp = client
-        .get(&url)
-        .header("Referer", "https://ifzq.gtimg.cn/")
-        .header("Accept", "application/json")
-        .send()
-        .await
-        .map_err(|e| format!("请求区间 K 线失败: {}", e))?;
-    let data = super::read_json(resp, "区间 K 线").await?;
-    let data_key = match period {
-        "week" => "qfqweek",
-        "month" => "qfqmonth",
-        _ => "qfqday",
-    };
-    let klines = data
-        .get("data")
-        .and_then(|d| d.get(t_code))
-        .and_then(|s| {
-            s.get(data_key).or_else(|| {
-                let fallback = match period {
-                    "week" => "week",
-                    "month" => "month",
-                    _ => "day",
-                };
-                s.get(fallback)
-            })
-        })
-        .and_then(|d| d.as_array())
-        .ok_or_else(|| "未找到区间 K 线数据".to_string())?;
-    Ok(parse_kline_items(klines))
-}
-
-/// 取指数在 `[from, to]` 内的完整日线：腾讯单次约 2000 根上限（≈8 年），
-/// 故按 **≤5 年**窗口分段请求再合并去重（10 年约 3 段），全程保持日线粒度，
-/// 这样「60 日相关系数」的口径不随区间长度变化。
-pub async fn fetch_index_daily_range(
-    t_code: &str,
-    from: &str,
-    to: &str,
-) -> Result<Vec<KlineItem>, String> {
-    let from_year: i32 = from
-        .get(0..4)
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| format!("非法起始日期: {}", from))?;
-    let to_year: i32 = to
-        .get(0..4)
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| format!("非法结束日期: {}", to))?;
-
-    let mut windows: Vec<(String, String)> = Vec::new();
-    let mut start = from.to_string();
-    let mut cur_year = from_year;
-    loop {
-        let end_year = (cur_year + 4).min(to_year); // 5 年窗口（含首尾）
-        let end = if end_year >= to_year {
-            to.to_string()
-        } else {
-            splice_year(&start, end_year)
-        };
-        windows.push((start.clone(), end.clone()));
-        if end_year >= to_year {
-            break;
-        }
-        start = end;
-        cur_year = end_year;
-    }
-
-    let mut all: Vec<KlineItem> = Vec::new();
-    for (s, e) in windows {
-        let mut items = fetch_fqkline_range(t_code, "day", &s, &e, 1500).await?;
-        all.append(&mut items);
-    }
-    all.sort_by(|a, b| a.date.cmp(&b.date));
-    all.dedup_by(|a, b| a.date == b.date);
-    if all.is_empty() {
-        return Err("指数 K 线为空".to_string());
-    }
-    Ok(all)
-}
-
 async fn fetch_kline_core(
     t_code: &str,
     period: &str,
@@ -916,13 +813,6 @@ mod tests {
         assert_eq!(clamp_kline_limit(Some(320)), 320);
         assert_eq!(clamp_kline_limit(Some(1000)), 1000);
         assert_eq!(clamp_kline_limit(Some(5000)), 1000);
-    }
-
-    #[test]
-    fn splice_year_replaces_year_part() {
-        assert_eq!(splice_year("2016-11-22", 2020), "2020-11-22");
-        assert_eq!(splice_year("2026-12-02", 2026), "2026-12-02");
-        assert_eq!(splice_year("x", 2020), "x");
     }
 
     #[test]

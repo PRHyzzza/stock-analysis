@@ -13,7 +13,6 @@ stock-analysis/
 ├── src/                        Vue 前端
 │   ├── App.vue                 入口：窗口/定时器/跨窗口联动
 │   ├── components/             布局/列表/详情/弹窗/迷你窗/标题栏 + settings/(5) + ai/(4)（§3.3）
-│   ├── composables/            33 个（§3.1）
 │   ├── skills/                 12 skill / 27 工具（§3.2）
 │   ├── prompts/                system-prompt.md（AI 提示词模板，§3.4）
 │   └── utils/                  纯函数工具（明细见下方「utils 一览」）
@@ -23,18 +22,17 @@ stock-analysis/
 │   ├── .cargo/config.toml      USTC sparse 镜像（勿删）
 │   ├── capabilities/           default.json 窗口权限：main/mini
 │   └── src/
-│       ├── commands.rs         45 个命令（§4.1）
 │       ├── db.rs               本地历史库（SQLite / rusqlite，§4.4）
 │       ├── types.rs / helpers.rs（代码转换 §4.3）
-│       └── api/                tencent / eastmoney / hotlist / calendar / llm / web / iwencai / fx
+│       └── api/                tencent / eastmoney / hotlist / calendar / llm / web / iwencai
 └── public/
 ```
 
-**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪）· `eventSignals`（连板晋级率）· `compareSeries`（美元/恒生对比）· `dividendMarkers`（除权事件→K线标记）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
+**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪）· `eventSignals`（连板晋级率）· `dividendMarkers`（除权事件→K线标记）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
 
 ## 2. 数据流
 
-App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 腾讯 GBK / eastmoney 东财 / hotlist 同花顺 / calendar 同花顺交易日历 / fuyao 同花顺官方 REST / market_dump 全市场日K dump / llm DeepSeek SSE / web 搜索+抓取 / iwencai 问财 / fx 美元指数）
+App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 腾讯 GBK / eastmoney 东财 / hotlist 同花顺 / calendar 同花顺交易日历 / fuyao 同花顺官方 REST / market_dump 全市场日K dump / llm DeepSeek SSE / web 搜索+抓取 / iwencai 问财）
 
 模式：每个 composable 返回 `{ data, loading, load(), ... }`，App.vue 统一调用、props 下发。
 
@@ -42,7 +40,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 3. 前端模块
 
-### 3.1 Composables（33 个）
+### 3.1 Composables（32 个）
 
 **数据加载**（`useKlineData`/`useIntradayData`/`useStockSearch` 用请求序号防竞态；`useMoneyFlow` 用选中态比对）：
 
@@ -53,7 +51,6 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useKlineData` / `useIntradayData` | K线周期 / 分时（返回 `fetchedAt`/`stale`；换标的清空、刷新失败保留旧数据见 §7.16） | `get_stock_kline` / `get_stock_intraday` |
 | `useMoneyFlow` | 资金流向 + 近 30 日历史（2min 节流） | `get_stock_money_flow(_history)` |
 | `useMarketIndices` | 指数 | `get_market_indices` |
-| `useUsdHsiCompare` | 美元指数 vs 恒指对比（打开拉一次不轮询、切区间带 `requestSeq`、失败保留旧图置 `stale`） | `get_usd_hsi_compare` |
 | `useIchimokuScreener` | 一目均衡表三役好転选股（单例）：默认扫**本地库全部日K ≥78 根**的代码，`get_kline_codes` 出候选、逐只 `get_kline_history` 取 140 根；可选自选池本地优先+远端补拉；给有信号候选（count≥1）批量补名称/现价，并按名称剔除 ST；再按 `utils/screenerFilters.js` 做第二层质量筛选（§7.39，相对强度优先对比所属行业指数、取不到回退上证；行业映射本地缓存 7 天）；可一键同步全市场日K dump 填满候选池 | `get_kline_codes` / `get_kline_history` / `get_stock_kline` / `get_stock_quotes_batch` / `sync_market_dump` / `get_stock_sectors` / `get_ths_index_kline` |
 | `stockIntel` | 个股同花顺情报预加载（估值/财务/板块/当日异动），5 分钟缓存 + 并发去重，部分失败不阻塞，仅 A 股有 Key 时请求 | `get_stock_valuations` / `get_financial_indicators` / `get_stock_sectors` / `get_anomaly_analysis` |
 | `useAbnormalMonitor` | 异动监控列表（模块级共享 Map，10 分钟 TTL），供自选行与详情页风险徽标 | `get_abnormal_monitor` |
@@ -92,7 +89,6 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 - **三套通知**（自选/均线/价格，共用 `marketTime`+`notify`+`klineCache`）: 每股票每日每类型一次、仅交易时段、跨日重置；价格提醒支持突破/跌破 + 放量条件、一次性/每日；均线/价格为单例（§7.12）
 - **资金流向可视化**: `MoneyFlowModal` — 当日 5 档快照 + 近 30 日主力净流入柱状图（东财，万元）
-- **美元/恒生对比**: `CompareModal.vue` + `useUsdHsiCompare.js` + `utils/compareSeries.js` — 恒指走腾讯 `hkHSI`（`fetch_index_kline` 绕开 `normalize_code` 剥 `hk` 前缀的坑）、美元指数走 FRED `DTWEXBGS`（走势与 DXY 高度一致）；共同交易日对齐后**重基 100** 双线 + 60 日收益率滚动相关；区间 1/2/3/5/10 年，长区间分段取齐合并去重；口径在弹窗披露
 - **本地历史库**: `db.rs`（rusqlite，WAL，`app_data_dir/stock-analysis.db`）——落库全走旁路（§7.18）；表结构见 §4.4
 - **信号回测面板**: `BacktestModal.vue` + `useSignalBacktest.js` — 19 条日线规则分三组（超短线 9 / 趋势 8 / 量价 2）× 6 持有期，非重叠统计胜率 / Wilson 下界 / 超额 / 浮盈浮亏 / 盈亏比 / 回撤；样本 <10 标「样本不足」；另有「当前状态」区（只含这 19 条，口径 §7.19）
 - **市场情绪面板**: `MarketSentimentModal.vue` + `useMarketSentiment.js` + `utils/marketSentiment.js` — 入口在顶部指数栏「情绪」按钮（`MarketHeader.vue`）；展示 0-100 情绪分/标签/提示、五项分项（封板率/涨停/跌停/炸板/连板高度）、指标格（涨停/跌停/炸板/封板率/炸板率/最高连板）、连板梯队（当日分布 + 近 30 交易日晋级率/样本/晋级数，仅计已有次日结果，样本 <10 标灰仅供参考）、涨停题材热度；缺失字段（封板率/跌停家数）显式标注按中性分计入，不用 0 冒充；手动刷新 + 情绪 5 分钟/天梯 10 分钟缓存，不轮询；只作环境参考
@@ -127,14 +123,13 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 4. Rust 后端
 
-### 4.1 Tauri 命令（45 个）
+### 4.1 Tauri 命令（44 个）
 
 | 命令 | 数据源 | 说明 |
 |------|--------|------|
 | `get_stock_quote(s_batch)` / `get_stock_intraday` | Tencent | 行情 / 批量（A 股 50 只/批；港股 `buffer_unordered(4)` 但按输入下标保序回填，单批失败不丢整批）/ K线（日周月+分钟，§4.2；`limit` 夹 1..=1000、默认 120、分钟 `min(320)`；`period` 走白名单）/ 分时 |
 | `get_stock_money_flow(_history)` | Tencent → 东财备选 | 资金 5 档 / 近 N 日历史（默认 30，万元，升序勿反转；双源 §7.4） |
 | `get_market_indices` | Tencent | 六大指数（上证/深证/创业板/沪深300/科创50/中证500） |
-| `get_usd_hsi_compare(from,to)` | Tencent(`hkHSI`) + FRED | 美元指数 vs 恒指日线（均升序；前端对齐/重基）；两路并行、任一失败即报错 |
 | `get_stock_kline` | Fuyao（有 Key，日/周/月）→ Tencent（分钟/降级） | 前复权日 K 最长 10 年；周/月由日 K 本地聚合；分钟 K 恒走腾讯 |
 | `search_stocks` / `get_hot_list` | Fuyao（有 Key）→ Tencent / 10jqka | 检索返回规范 thscode+交易所；热榜官方日榜 + 批量快照补涨跌幅，失败回退 10jqka |
 | `get_trading_calendar` | 同花顺 Fuyao | A 股交易日历（近一年，`yyyy-MM-dd` 升序；需 `X-api-key`，无 Key 报 `[NO_API_KEY]`） |
@@ -172,7 +167,6 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `calendar.rs` | UTF-8 | 同花顺 Fuyao：需 `X-api-key`，**无参数**固定返回近一年 `yyyy-MM-dd` 升序；**仅 A 股**；业务错误走 HTTP 200 + `code≠0`（2001 无 Key / 2003 无权限 / 4001 限流） |
 | `fuyao.rs` | UTF-8 | 同花顺官方 REST（`https://fuyao.aicubes.cn`，需 `X-api-key`）：检索 / 日 K（仅 `1d`，周月本地聚合）/ 热榜 + 飙升 + 历史 + 热度走势 / 日历 / 估值 / 财务指标 / 板块目录·快照·成分股 / 异动解读·监控 / 龙虎榜 / 公告·新闻 / 竞价 / 复权事件；**`volume` 股→手(÷100)，`turnover` 恒 0**；快照不返回 name/换手/PE/振幅，故实时行情**不走** Fuyao；龙虎榜 change/net_rate 是小数须 ×100，竞价百分比已是百分数；财务指标值为字符串且可为 null；板块量比用 `/prices/historical-batch`（一次 ≤10 只、只返回日 K）批量取指数历史量能，当日 K 剔除后算近 5 日均量（缓存只复用含当日 K 的批次）；涨停家数用 `limit-up-pool`（`size=200` 翻页）+ `ths-index-list-by-stock` 反查计数；指数资金流为端内专属，板块流入改由东财按名称匹配；端内专属接口（etf-flow/turnover-prediction/chip-shape/high-frequency）返 2004 不可用；错误码同上 |
 | `market_dump.rs` | Parquet（ZSTD） | 同花顺全市场 dump：`daily-k` 是**未复权**（`adjusted=none`），必须配 `adjustment-factors` 做前复权；同花顺口径是**加减法**（`(价−分红+配股价×配股比例)/(1+送股比例+配股比例)`，按除权日升序依次作用，已与 `adjust=forward` 逐分对齐）；`volume` 股→手、`turnover` 真实元；预签名 URL 仅 5 分钟；行按 `(thscode, date_ms)` 升序，流式按只缓冲 |
-| `fx.rs` | UTF-8 | FRED `DTWEXBGS`（免费无 Key）：美元指数日线，CSV `observation_date,DTWEXBGS`，空值/`.` 跳过；约滞后 1–3 交易日，与恒指按共同交易日对齐不插值。**FRED 前有 WAF，只放行 curl/wget 类 UA**（浏览器/自定义/空 UA 会挂到 15s 超时），故 UA 覆盖为 `curl/8.7.1` 并对连接抖动重试 3 次 |
 
 ### 4.3 代码转换 (helpers.rs)
 
@@ -220,7 +214,7 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 - 图表：`--chart-open/-vwap`、`--chart-scrim`、`--signal-alert/-break/-breakdown`（仅图例色块；canvas 专用色见 `chartTheme.js`）
 - 遮罩 `--overlay-bg/-blur`（`.modal-overlay` 已统一，弹窗勿自写）；交互 `--hover-bg/-strong`、`--active-bg`、`--focus-ring-color`；过渡 `--transition-fast`(120)/`-base`(180)；圆角 `--radius-xs/sm/md/lg/full`；阴影 `--shadow-card/-elevated/-modal/-dropdown` + `--shadow-control/-knob/-tab` + `--shadow-modal-lined`
 
-**图表配色唯一真源 = `src/utils/chartTheme.js`**（KlineChart / IntradayChart / MoneyFlowChart / CompareModal + useVolumeSignals 共用）：canvas 读不到 CSS 变量，故背景/网格/十字线/均线/一目均衡表/信号标记等只能走 JS 字面量。**图表组件禁止自己写十六进制，新增色先加到 `chartTheme.js`；`main.css` 只登记 CSS 侧确实要读的 `--chart-*`/`--signal-*`，勿在 CSS 重复 canvas 专用色。**
+**图表配色唯一真源 = `src/utils/chartTheme.js`**（KlineChart / IntradayChart / MoneyFlowChart + useVolumeSignals 共用）：canvas 读不到 CSS 变量，故背景/网格/十字线/均线/一目均衡表/信号标记等只能走 JS 字面量。**图表组件禁止自己写十六进制，新增色先加到 `chartTheme.js`；`main.css` 只登记 CSS 侧确实要读的 `--chart-*`/`--signal-*`，勿在 CSS 重复 canvas 专用色。**
 
 **涨跌方向 class 全局唯一定义**：`.up/.down/.flat` 与 `format.trendClass()` 一一对应，**组件勿再各写 `.up/.down` 颜色**；0 涨跌走 `--text-muted`（§7.31）。
 

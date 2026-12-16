@@ -2,7 +2,6 @@
 pub mod calendar;
 pub mod eastmoney;
 pub mod fuyao;
-pub mod fx;
 pub mod hotlist;
 pub mod iwencai;
 pub mod llm;
@@ -121,6 +120,5 @@ pub use calendar::fetch_trading_days;
 pub use eastmoney::{fetch_money_flow as fetch_money_flow_eastmoney, fetch_money_flow_history};
 pub use hotlist::fetch_hot_list;
 pub use llm::{call_llm, call_llm_stream};
-pub use tencent::{fetch_index_quote, fetch_index_daily_range, fetch_intraday_data, fetch_kline_data, fetch_money_flow, fetch_search_results, fetch_stock_quote, fetch_stock_quotes_batch};
-pub use fx::fetch_usd_index_history;
+pub use tencent::{fetch_index_quote, fetch_intraday_data, fetch_kline_data, fetch_money_flow, fetch_search_results, fetch_stock_quote, fetch_stock_quotes_batch};
 pub use web::{web_fetch, web_search, WebSearchResult};

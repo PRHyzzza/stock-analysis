@@ -14,7 +14,6 @@ import AiAnalysisModal from "./components/AiAnalysisModal.vue";
 import GlobalAiModal from "./components/GlobalAiModal.vue";
 import ChipDistribution from "./components/ChipDistribution.vue";
 import BacktestModal from "./components/BacktestModal.vue";
-import CompareModal from "./components/CompareModal.vue";
 import MarketSentimentModal from "./components/MarketSentimentModal.vue";
 import SectorModal from "./components/SectorModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
@@ -179,11 +178,6 @@ function closeChipModal() { showChipModal.value = false; }
 const showBacktestModal = ref(false);
 function openBacktestModal() { showBacktestModal.value = true; }
 function closeBacktestModal() { showBacktestModal.value = false; }
-
-// ---- 美元 / 恒生 走势对比弹窗 ----
-const showCompareModal = ref(false);
-function openCompareModal() { showCompareModal.value = true; }
-function closeCompareModal() { showCompareModal.value = false; }
 
 // ---- 市场情绪弹窗 ----
 const showSentimentModal = ref(false);
@@ -590,7 +584,6 @@ onUnmounted(() => {
       @open-settings="openSettingsModal"
       @open-global-ai="openGlobalAiModal"
       @open-iwencai="openIwencaiModal"
-      @open-compare="openCompareModal"
       @open-ichimoku-screener="openIchimokuScreener"
       @open-sentiment="openSentimentModal"
       @open-sector="openSectorModal"
@@ -715,12 +708,6 @@ onUnmounted(() => {
       :show="showBacktestModal"
       :stock="selectedStock"
       @close="closeBacktestModal"
-    />
-
-    <!-- 美元 / 恒生 走势对比弹窗 -->
-    <CompareModal
-      :show="showCompareModal"
-      @close="closeCompareModal"
     />
 
     <!-- 市场情绪弹窗 -->

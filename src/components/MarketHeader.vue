@@ -5,7 +5,7 @@
  * 布局：左侧指数（可横向滚动，永不推动右侧按钮）/ 右侧按钮区（固定不动）
  *
  * 按钮分三组（分段控件 + 1px 分隔），取代原来 9 个一模一样的描边胶囊：
- *   [选股 一目 对比 情绪]  工具（fog 底、无缝分段）
+ *   [选股 一目 情绪 板块]  工具（fog 底、无缝分段）
  *   AI                     强调色（apricot 底 + rust 字，唯一高亮项）
  *   设置 / 刷新             独立控件（刷新是唯一描边按钮 = 主要动作）
  * 分组只是视觉与信息层级，emit 名称与顺序保持不变，父组件零改动。
@@ -20,7 +20,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-compare", "open-ichimoku-screener", "open-sentiment", "open-sector"]);
+defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-ichimoku-screener", "open-sentiment", "open-sector"]);
 </script>
 
 <template>
@@ -74,13 +74,6 @@ defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open
             <path d="M10.5 12.5l1.6-2.2 1.6 2.2" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
           <span class="label">一目</span>
-        </button>
-        <button class="tool-btn" aria-label="美元恒生对比" title="美元 / 恒生 走势对比" @click="$emit('open-compare')">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-            <path d="M2 12 6 7l2.5 2L12 4l2 1.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M2 14h12" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>
-          </svg>
-          <span class="label">对比</span>
         </button>
         <button class="tool-btn" aria-label="市场情绪" title="市场情绪（涨跌停 / 封板 / 连板）" @click="$emit('open-sentiment')">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
