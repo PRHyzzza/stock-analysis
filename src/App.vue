@@ -191,7 +191,15 @@ function openSentimentModal() { showSentimentModal.value = true; }
 function closeSentimentModal() { showSentimentModal.value = false; }
 
 const showSectorModal = ref(false);
-function openSectorModal() { showSectorModal.value = true; }
+const sectorFocusStock = ref(null);
+function openSectorModal() {
+  sectorFocusStock.value = null;
+  showSectorModal.value = true;
+}
+function openStockSectorModal() {
+  sectorFocusStock.value = selectedStock.value;
+  showSectorModal.value = true;
+}
 function closeSectorModal() { showSectorModal.value = false; }
 function handleSectorSelectStock(stock) {
   selectIwencaiStock(stock);
@@ -632,6 +640,7 @@ onUnmounted(() => {
         @open-tech-modal="openTechModal"
         @open-ai-modal="openAiModal"
         @open-chip-modal="openChipModal"
+        @open-stock-sectors="openStockSectorModal"
         @open-backtest-modal="openBacktestModal"
         @load-intraday="loadIntradayData(selectedStock)"
         @retry-quote="refreshAllQuotes()"
@@ -723,6 +732,7 @@ onUnmounted(() => {
     <!-- 板块行情弹窗 -->
     <SectorModal
       :show="showSectorModal"
+      :focus-stock="sectorFocusStock"
       @close="closeSectorModal"
       @select-stock="handleSectorSelectStock"
     />

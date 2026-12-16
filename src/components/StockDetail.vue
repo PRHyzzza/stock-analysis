@@ -48,6 +48,7 @@ const emit = defineEmits([
   "open-tech-modal",
   "open-ai-modal",
   "open-chip-modal",
+  "open-stock-sectors",
   "open-backtest-modal",
   "load-intraday",
   "retry-quote",
@@ -304,6 +305,7 @@ const sinceAddedPct = computed(() => {
         :in-watchlist="selectedStock && isInWatchlist(selectedStock.code)"
         @open-tech-modal="emit('open-tech-modal')"
         @open-chip-modal="emit('open-chip-modal')"
+        @open-stock-sectors="emit('open-stock-sectors')"
         @open-money-flow="showMoneyFlowModal = true"
         @open-alerts="showAlertsModal = true"
         @open-backtest-modal="emit('open-backtest-modal')"

@@ -7,15 +7,17 @@
  * 右侧所选板块详情：指数近 60 日走势 + 成分股实时行情（按涨跌幅降序）。
  * 点击成分股联动主窗口选中并关闭弹窗。
  */
-import { ref, computed, watch } from "vue";
+import { ref, reactive, computed, watch } from "vue";
 import { invoke } from "@tauri-apps/api/core";
 import { getFuyaoKey } from "../utils/fuyao.js";
 import { useSectorBoard, SECTOR_KINDS } from "../composables/useSectorBoard.js";
-import { inferMarket } from "../utils/market.js";
+import { inferMarket, isHKCode } from "../utils/market.js";
 import { fmtNum, fmtPctOrDash, trendClass } from "../utils/format.js";
+import { ichimokuCellState, ICHIMOKU_KLINE_LIMIT } from "../utils/ichimokuState.js";
 
 const props = defineProps({
   show: { type: Boolean, default: false },
+  focusStock: { type: Object, default: null },
 });
 const emit = defineEmits(["close", "select-stock"]);
 
@@ -30,6 +32,65 @@ const membersLoading = ref(false);
 const membersError = ref("");
 const klineBars = ref([]);
 let detailSeq = 0;
+let focusSeq = 0;
+
+/** 成分股一目状态（本地历史库日K，口径同问财一目列） */
+const ichStatus = reactive({});
+
+function ichOf(m) {
+  return ichStatus[m.code];
+}
+function ichClass(m) {
+  const s = ichOf(m);
+  return s ? `ich-${s.state}` : "ich-loading";
+}
+function ichLabel(m) {
+  return ichOf(m)?.label ?? "…";
+}
+function ichTitle(m) {
+  return ichOf(m)?.title || "读取本地日K…";
+}
+
+async function loadConstituentIchimoku(codes, seq) {
+  for (const key of Object.keys(ichStatus)) delete ichStatus[key];
+  if (!codes.length) return;
+  for (const code of codes) {
+    ichStatus[code] = { state: "loading", label: "…", title: "读取本地日K…" };
+  }
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(8, codes.length) }, async () => {
+    while (cursor < codes.length) {
+      const code = codes[cursor++];
+      try {
+        const bars = await invoke("get_kline_history", {
+          code,
+          period: "day",
+          limit: ICHIMOKU_KLINE_LIMIT,
+        });
+        if (seq !== detailSeq) return;
+        ichStatus[code] = ichimokuCellState(bars);
+      } catch (e) {
+        if (seq !== detailSeq) return;
+        ichStatus[code] = { state: "nodata", label: "—", title: `读取本地日K失败：${e}` };
+      }
+    }
+  });
+  await Promise.all(workers);
+}
+
+async function resolveFocusSector(stock) {
+  const code = stock?.code;
+  if (!code || isHKCode(code)) return null;
+  const apiKey = getFuyaoKey();
+  if (!apiKey) return null;
+  try {
+    const list = await invoke("get_stock_sectors", { codes: [code], kind: null, apiKey });
+    const sectors = Array.isArray(list) && list[0]?.sectors ? list[0].sectors : [];
+    return sectors.find((s) => s.kind === "industry") || sectors[0] || null;
+  } catch {
+    return null;
+  }
+}
 
 const SORTS = [
   { key: "change_desc", label: "涨幅" },
@@ -133,6 +194,7 @@ async function loadDetail(item) {
   constituents.value = [];
   membersError.value = "";
   klineBars.value = [];
+  for (const key of Object.keys(ichStatus)) delete ichStatus[key];
   if (!item?.thscode) return;
   const apiKey = getFuyaoKey();
   if (!apiKey) return;
@@ -155,6 +217,7 @@ async function loadDetail(item) {
       constituents.value = members
         .map((m) => ({ ...m, quote: qmap.get(m.code) || null }))
         .sort((a, b) => (b.quote?.changePct ?? -Infinity) - (a.quote?.changePct ?? -Infinity));
+      loadConstituentIchimoku(constituents.value.map((m) => m.code), seq);
     }
   } catch (e) {
     if (seq === detailSeq) membersError.value = String(e?.message || e);
@@ -186,6 +249,7 @@ async function refresh() {
 
 async function switchKind(k) {
   if (kind.value === k) return;
+  focusSeq++;
   selected.value = null;
   constituents.value = [];
   klineBars.value = [];
@@ -197,9 +261,23 @@ watch(
   () => props.show,
   async (show) => {
     if (!show) return;
+    const seq = ++focusSeq;
     query.value = "";
     selected.value = null;
+    if (props.focusStock?.code) {
+      const sector = await resolveFocusSector(props.focusStock);
+      if (seq !== focusSeq || !props.show) return;
+      if (sector) {
+        if (kind.value !== sector.kind) await setKind(sector.kind);
+        else await load();
+        if (seq !== focusSeq) return;
+        const item = items.value.find((it) => it.thscode === sector.thscode) || sortedItems.value[0];
+        if (item) loadDetail(item);
+        return;
+      }
+    }
     await load();
+    if (seq !== focusSeq) return;
     if (!selected.value && sortedItems.value.length) loadDetail(sortedItems.value[0]);
   }
 );
@@ -355,6 +433,7 @@ watch(
                     <span class="num">涨跌幅</span>
                     <span class="num">成交额</span>
                     <span class="num">换手</span>
+                    <span class="num ich-cell">一目</span>
                   </div>
                   <button
                     v-for="m in constituents"
@@ -372,12 +451,13 @@ watch(
                     </span>
                     <span class="num">{{ constTurnover(m.quote) }}</span>
                     <span class="num">{{ m.quote?.turnoverRate != null ? m.quote.turnoverRate.toFixed(2) + "%" : "--" }}</span>
+                    <span class="num ich-cell" :class="ichClass(m)" :title="ichTitle(m)">{{ ichLabel(m) }}</span>
                   </button>
                 </div>
               </template>
             </div>
           </div>
-          <div class="sector-foot">流入：东财行业/概念板块主力净流入（按名称匹配，未匹配显示 --）· 量比：同花顺指数成交量 / 近 5 日均量（盘中按已开盘时间折算）· 涨停：当日涨停池成分股数</div>
+          <div class="sector-foot">流入：东财行业/概念板块主力净流入（按名称匹配，未匹配显示 --）· 量比：同花顺指数成交量 / 近 5 日均量（盘中按已开盘时间折算）· 涨停：当日涨停池成分股数 · 一目：成分股本地日K三役（不足 78 根显示 —，可在「一目」同步全市场日K）</div>
         </div>
       </div>
     </div>
@@ -744,7 +824,7 @@ watch(
 
 .const-row {
   display: grid;
-  grid-template-columns: 1fr 64px 72px 76px 56px;
+  grid-template-columns: 1fr 56px 64px 70px 46px 82px;
   align-items: center;
   gap: 6px;
   width: 100%;
@@ -782,6 +862,23 @@ watch(
   white-space: nowrap;
 }
 
+.const-row .ich-cell {
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.const-row .ich-cell.ich-bullish {
+  color: var(--rust);
+  font-weight: 600;
+}
+.const-row .ich-cell.ich-near {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.const-row .ich-cell.ich-loading {
+  opacity: 0.6;
+}
+
 .const-name {
   display: flex;
   align-items: baseline;
@@ -807,10 +904,8 @@ watch(
     grid-template-columns: repeat(3, 1fr);
   }
   .const-row {
-    grid-template-columns: 1fr 60px 66px 72px;
-  }
-  .const-row > :last-child {
-    display: none;
+    grid-template-columns: 1fr 44px 50px 54px 36px 72px;
+    gap: 4px;
   }
 }
 </style>

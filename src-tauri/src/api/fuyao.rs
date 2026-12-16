@@ -1947,16 +1947,58 @@ async fn fetch_sector_snapshots(
     Ok(out)
 }
 
-// —— 板块补充指标：量比（同花顺指数历史成交量）/ 涨停家数（涨停池 + 板块反查） ——
+// —— 板块补充指标：量比 / 涨停家数 / 一目摘要 ——
 
-/// 板块指数日成交量缓存：thscode → [(date_ms, volume)]
-fn hist_volume_cache() -> &'static Mutex<HashMap<String, Vec<(i64, f64)>>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, Vec<(i64, f64)>>>> = OnceLock::new();
+#[derive(Debug, Clone, Copy)]
+struct IndexBar {
+    date_ms: i64,
+    high: f64,
+    low: f64,
+    close: f64,
+    volume: f64,
+}
+
+/// 板块指数日线缓存：(thscode, 窗口天数) → bars
+fn hist_bar_cache() -> &'static Mutex<HashMap<(String, i64), Vec<IndexBar>>> {
+    static CACHE: OnceLock<Mutex<HashMap<(String, i64), Vec<IndexBar>>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// 解析指数历史批量响应：thscode → [(date_ms, volume)]（按日期升序）
-fn parse_hist_batch_volumes(data: &Value) -> HashMap<String, Vec<(i64, f64)>> {
+/// 东财板块资金流缓存：kind → (抓取时刻, 按归一化名称索引)
+fn flow_cache(
+) -> &'static Mutex<HashMap<String, (i64, HashMap<String, super::eastmoney::SectorFundFlow>)>> {
+    static CACHE: OnceLock<
+        Mutex<HashMap<String, (i64, HashMap<String, super::eastmoney::SectorFundFlow>)>>,
+    > = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+async fn sector_flow_map(
+    kind: &str,
+) -> Option<HashMap<String, super::eastmoney::SectorFundFlow>> {
+    const TTL_MS: i64 = 60_000;
+    if let Some((at, m)) = flow_cache().lock().unwrap().get(kind) {
+        if now_ms() - *at < TTL_MS {
+            return Some(m.clone());
+        }
+    }
+    match super::eastmoney::fetch_sector_fund_flow(kind).await {
+        Ok(m) => {
+            flow_cache()
+                .lock()
+                .unwrap()
+                .insert(kind.to_string(), (now_ms(), m.clone()));
+            Some(m)
+        }
+        Err(e) => {
+            eprintln!("[sector] 资金流入跳过({}): {}", kind, e);
+            None
+        }
+    }
+}
+
+/// 解析指数历史批量响应：thscode → bars（按日期升序，要求 OHLC 有效）
+fn parse_hist_batch(data: &Value) -> HashMap<String, Vec<IndexBar>> {
     let mut out = HashMap::new();
     let Some(arr) = data["item"].as_array() else {
         return out;
@@ -1971,19 +2013,31 @@ fn parse_hist_batch_volumes(data: &Value) -> HashMap<String, Vec<(i64, f64)>> {
         if !is_index_thscode(&thscode) {
             continue;
         }
-        let mut bars: Vec<(i64, f64)> = group["item"]
+        let mut bars: Vec<IndexBar> = group["item"]
             .as_array()
             .map(|list| {
                 list.iter()
                     .filter_map(|b| {
-                        let ms = b["date_ms"].as_i64()?;
-                        let vol = opt_num(&b["volume"]).unwrap_or(0.0);
-                        Some((ms, vol))
+                        let date_ms = b["date_ms"].as_i64()?;
+                        let high = opt_num(&b["high_price"])?;
+                        let low = opt_num(&b["low_price"])?;
+                        let close = opt_num(&b["close_price"])?;
+                        if !(high > 0.0 && low > 0.0 && close > 0.0) {
+                            return None;
+                        }
+                        let volume = opt_num(&b["volume"]).unwrap_or(0.0);
+                        Some(IndexBar {
+                            date_ms,
+                            high,
+                            low,
+                            close,
+                            volume,
+                        })
                     })
                     .collect()
             })
             .unwrap_or_default();
-        bars.sort_by_key(|b| b.0);
+        bars.sort_by_key(|b| b.date_ms);
         if !bars.is_empty() {
             out.insert(thscode, bars);
         }
@@ -2009,11 +2063,11 @@ fn trading_elapsed_minutes(ms: i64) -> f64 {
 }
 
 /// current_date 之前最近 5 个交易日的均量（跳过零成交量与当日 K）
-fn avg5_before(bars: &[(i64, f64)], current_date: &str) -> Option<f64> {
+fn avg5_before(bars: &[IndexBar], current_date: &str) -> Option<f64> {
     let mut prev: Vec<(i64, f64)> = bars
         .iter()
-        .copied()
-        .filter(|(ms, vol)| *vol > 0.0 && date_from_ms(*ms).as_str() < current_date)
+        .filter(|b| b.volume > 0.0 && date_from_ms(b.date_ms).as_str() < current_date)
+        .map(|b| (b.date_ms, b.volume))
         .collect();
     if prev.is_empty() {
         return None;
@@ -2027,14 +2081,14 @@ fn avg5_before(bars: &[(i64, f64)], current_date: &str) -> Option<f64> {
 
 /// 量比 =（当日成交量 / 已开盘分钟数）/（近 5 日均量 / 240）
 /// 历史数据尚无当日 K（盘前/休市）时按上一交易日全天口径计算。
-fn volume_ratio_from_bars(bars: &[(i64, f64)], snapshot_volume: f64, now: i64) -> Option<f64> {
+fn volume_ratio_from_bars(bars: &[IndexBar], snapshot_volume: f64, now: i64) -> Option<f64> {
     if !(snapshot_volume > 0.0) || bars.is_empty() {
         return None;
     }
     let today = date_from_ms(now);
     let last_date = bars
         .iter()
-        .map(|(ms, _)| date_from_ms(*ms))
+        .map(|b| date_from_ms(b.date_ms))
         .max()?;
     let (current_date, elapsed) = if last_date == today {
         (today, trading_elapsed_minutes(now).min(240.0))
@@ -2056,8 +2110,9 @@ async fn fetch_index_hist_chunk(
     chunk: Vec<String>,
     api_key: &str,
     end_ms: i64,
-) -> Result<HashMap<String, Vec<(i64, f64)>>, String> {
-    let start = end_ms - 24 * MS_DAY;
+    window_days: i64,
+) -> Result<HashMap<String, Vec<IndexBar>>, String> {
+    let start = end_ms - window_days * MS_DAY;
     let data = fetch_data(
         &format!(
             "/api/a-share-index/prices/historical-batch?thscodes={}&interval=1d&start={}&end={}",
@@ -2066,26 +2121,27 @@ async fn fetch_index_hist_chunk(
             end_ms
         ),
         api_key,
-        "板块量能历史",
+        "板块指数历史",
     )
     .await?;
-    Ok(parse_hist_batch_volumes(&data))
+    Ok(parse_hist_batch(&data))
 }
 
-/// 批量取板块指数日成交量（每批 10 只，4 路并发）；只复用含当日 K 的缓存
-async fn fetch_sector_hist_volumes(
+/// 批量取板块指数日线（每批 10 只，4 路并发）；只复用含当日 K 的缓存
+async fn fetch_sector_hist(
     codes: &[String],
+    window_days: i64,
     api_key: &str,
-) -> HashMap<String, Vec<(i64, f64)>> {
+) -> HashMap<String, Vec<IndexBar>> {
     let now = now_ms();
     let today = date_from_ms(now);
     let mut out = HashMap::new();
     let mut missing = Vec::new();
     {
-        let cache = hist_volume_cache().lock().unwrap();
+        let cache = hist_bar_cache().lock().unwrap();
         for c in codes {
-            if let Some(bars) = cache.get(c) {
-                if bars.iter().any(|(ms, _)| date_from_ms(*ms) == today) {
+            if let Some(bars) = cache.get(&(c.clone(), window_days)) {
+                if bars.iter().any(|b| date_from_ms(b.date_ms) == today) {
                     out.insert(c.clone(), bars.clone());
                     continue;
                 }
@@ -2097,12 +2153,12 @@ async fn fetch_sector_hist_volumes(
         return out;
     }
     let chunks: Vec<Vec<String>> = missing.chunks(10).map(|c| c.to_vec()).collect();
-    let fetched: Vec<HashMap<String, Vec<(i64, f64)>>> = futures_util::stream::iter(
+    let fetched: Vec<HashMap<String, Vec<IndexBar>>> = futures_util::stream::iter(
         chunks.into_iter().map(|chunk| async move {
-            match fetch_index_hist_chunk(chunk, api_key, now).await {
+            match fetch_index_hist_chunk(chunk, api_key, now, window_days).await {
                 Ok(m) => m,
                 Err(e) => {
-                    eprintln!("[sector] 量能历史批次失败: {}", e);
+                    eprintln!("[sector] 指数历史批次失败: {}", e);
                     HashMap::new()
                 }
             }
@@ -2111,11 +2167,11 @@ async fn fetch_sector_hist_volumes(
     .buffer_unordered(4)
     .collect()
     .await;
-    let mut cache = hist_volume_cache().lock().unwrap();
+    let mut cache = hist_bar_cache().lock().unwrap();
     for m in fetched {
         for (code, bars) in m {
-            if bars.iter().any(|(ms, _)| date_from_ms(*ms) == today) {
-                cache.insert(code.clone(), bars.clone());
+            if bars.iter().any(|b| date_from_ms(b.date_ms) == today) {
+                cache.insert((code.clone(), window_days), bars.clone());
             }
             out.insert(code, bars);
         }
@@ -2203,6 +2259,37 @@ async fn fetch_limit_up_counts(
     Ok(count_sector_limit_ups(&sectors))
 }
 
+#[allow(clippy::too_many_arguments)]
+fn make_sector_item(
+    thscode: &str,
+    name: String,
+    kind: String,
+    quote: Option<&RawSectorQuote>,
+    bars: Option<&[IndexBar]>,
+    flow: Option<&super::eastmoney::SectorFundFlow>,
+    limit_up: Option<&HashMap<String, u32>>,
+    now: i64,
+) -> SectorBoardItem {
+    let volume = quote.map(|x| x.volume).unwrap_or(0.0);
+    let volume_ratio = bars.and_then(|b| volume_ratio_from_bars(b, volume, now));
+    SectorBoardItem {
+        thscode: thscode.to_string(),
+        name,
+        kind,
+        last_price: quote.map(|x| x.last_price).unwrap_or(0.0),
+        change_pct: quote.map(|x| x.change_pct).unwrap_or(0.0),
+        open: quote.map(|x| x.open).unwrap_or(0.0),
+        high: quote.map(|x| x.high).unwrap_or(0.0),
+        low: quote.map(|x| x.low).unwrap_or(0.0),
+        prev_close: quote.map(|x| x.prev_close).unwrap_or(0.0),
+        volume,
+        turnover: quote.map(|x| x.turnover).unwrap_or(0.0),
+        main_net_inflow: flow.map(|f| f.main_net_inflow),
+        volume_ratio,
+        limit_up_count: limit_up.map(|m| m.get(thscode).copied().unwrap_or(0)),
+    }
+}
+
 /// 板块列表 + 最新行情快照 + 补充指标（目录顺序不变；无快照的指数价格字段为 0）
 pub async fn fetch_sector_board(
     kind: Option<&str>,
@@ -2216,18 +2303,26 @@ pub async fn fetch_sector_board(
     let codes: Vec<String> = catalog.iter().map(|s| s.thscode.clone()).collect();
     let now = now_ms();
     let today = date_from_ms(now);
-    let flow_fut = async {
-        if matches!(k, "industry" | "cn_concept") {
-            super::eastmoney::fetch_sector_fund_flow(k).await
+    let flow_industry = async {
+        if k == "industry" {
+            sector_flow_map("industry").await
         } else {
-            Ok(HashMap::new())
+            None
         }
     };
-    let (snap_res, hist_map, lim_res, flow_res) = tokio::join!(
+    let flow_concept = async {
+        if k == "cn_concept" {
+            sector_flow_map("cn_concept").await
+        } else {
+            None
+        }
+    };
+    let (snap_res, hist_map, lim_res, fi, fc) = tokio::join!(
         fetch_sector_snapshots(&codes, api_key),
-        fetch_sector_hist_volumes(&codes, api_key),
+        fetch_sector_hist(&codes, 24, api_key),
         fetch_limit_up_counts(&today, api_key),
-        flow_fut,
+        flow_industry,
+        flow_concept,
     );
     let quotes = snap_res?;
     let by: HashMap<String, RawSectorQuote> = quotes
@@ -2241,43 +2336,29 @@ pub async fn fetch_sector_board(
             None
         }
     };
-    let flows = match flow_res {
-        Ok(m) => Some(m),
-        Err(e) => {
-            eprintln!("[sector] 资金流入跳过: {}", e);
-            None
-        }
+    let flows = if k == "industry" {
+        fi
+    } else if k == "cn_concept" {
+        fc
+    } else {
+        None
     };
     Ok(catalog
         .into_iter()
         .map(|s| {
-            let q = by.get(&s.thscode);
-            let volume = q.map(|x| x.volume).unwrap_or(0.0);
-            let volume_ratio = hist_map
-                .get(&s.thscode)
-                .and_then(|bars| volume_ratio_from_bars(bars, volume, now));
-            let flow = flows
-                .as_ref()
-                .and_then(|m| m.get(&super::eastmoney::sector_name_key(&s.name)));
-            let limit_up_count = lim
-                .as_ref()
-                .map(|m| m.get(&s.thscode).copied().unwrap_or(0));
-            SectorBoardItem {
-                thscode: s.thscode,
-                name: s.name,
-                kind: s.kind,
-                last_price: q.map(|x| x.last_price).unwrap_or(0.0),
-                change_pct: q.map(|x| x.change_pct).unwrap_or(0.0),
-                open: q.map(|x| x.open).unwrap_or(0.0),
-                high: q.map(|x| x.high).unwrap_or(0.0),
-                low: q.map(|x| x.low).unwrap_or(0.0),
-                prev_close: q.map(|x| x.prev_close).unwrap_or(0.0),
-                volume,
-                turnover: q.map(|x| x.turnover).unwrap_or(0.0),
-                main_net_inflow: flow.map(|f| f.main_net_inflow),
-                volume_ratio,
-                limit_up_count,
-            }
+            let key = super::eastmoney::sector_name_key(&s.name);
+            let flow = flows.as_ref().and_then(|m| m.get(&key));
+            let thscode = s.thscode.clone();
+            make_sector_item(
+                &thscode,
+                s.name,
+                s.kind,
+                by.get(&thscode),
+                hist_map.get(&thscode).map(|v| v.as_slice()),
+                flow,
+                lim.as_ref(),
+                now,
+            )
         })
         .collect())
 }
@@ -2547,17 +2628,18 @@ mod fuyao_ext_tests {
         let day_ms = |d: &str| date_to_ms(d).unwrap();
         let data = json!({"item": [
             {"thscode": "881273.TI", "item": [
-                {"date_ms": day_ms("2026-12-16"), "volume": 500.0},
-                {"date_ms": day_ms("2026-12-10"), "volume": 1000.0},
-                {"date_ms": day_ms("2026-12-14"), "volume": 1000.0},
-                {"date_ms": day_ms("2026-12-15"), "volume": 1000.0}
+                {"date_ms": day_ms("2026-12-16"), "high_price": 10.5, "low_price": 9.5, "close_price": 10.0, "volume": 500.0},
+                {"date_ms": day_ms("2026-12-10"), "high_price": 10.5, "low_price": 9.5, "close_price": 10.0, "volume": 1000.0},
+                {"date_ms": day_ms("2026-12-14"), "high_price": 10.5, "low_price": 9.5, "close_price": 10.0, "volume": 1000.0},
+                {"date_ms": day_ms("2026-12-15"), "high_price": 10.5, "low_price": 9.5, "close_price": 10.0, "volume": 1000.0},
+                {"date_ms": day_ms("2026-12-09"), "volume": 1000.0}
             ]},
             {"thscode": "bad", "item": []}
         ]});
-        let parsed = parse_hist_batch_volumes(&data);
+        let parsed = parse_hist_batch(&data);
         let bars = parsed.get("881273.TI").unwrap();
         assert_eq!(bars.len(), 4);
-        assert_eq!(bars[0].0, day_ms("2026-12-10"));
+        assert_eq!(bars[0].date_ms, day_ms("2026-12-10"));
         assert_eq!(avg5_before(bars, "2026-12-16"), Some(1000.0));
 
         // 10:30：已开盘 60 分钟；当日量 500，折合全天 2000 是 5 日均量的 2 倍
