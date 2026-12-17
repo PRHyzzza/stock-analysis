@@ -208,16 +208,18 @@ pub struct SectorFundFlow {
     pub main_net_inflow: f64,
 }
 
-/// 板块名称归一化：去掉空白、统一全角括号（跨数据源按名称匹配用）
+/// 板块名称归一化：去掉空白、统一全角括号、去掉末尾的级别罗马数字（东财「银行Ⅱ」↔ 同花顺「银行」）
 pub fn sector_name_key(name: &str) -> String {
-    name.chars()
+    let s: String = name
+        .chars()
         .filter(|c| !c.is_whitespace())
         .map(|c| match c {
             '（' => '(',
             '）' => ')',
             other => other,
         })
-        .collect()
+        .collect();
+    s.trim_end_matches(['Ⅰ', 'Ⅱ', 'Ⅲ', 'Ⅳ']).to_string()
 }
 
 fn em_num(v: &serde_json::Value) -> Option<f64> {
@@ -256,44 +258,79 @@ fn parse_sector_fund_page(body: &serde_json::Value) -> (Vec<SectorFundFlow>, u64
     (items, total)
 }
 
+/// 东财 clist 实测单页上限 100；https 常被直接断开，http 优先
+const SECTOR_FLOW_PAGE_SIZE: u64 = 100;
+
+async fn fetch_sector_fund_page(
+    client: &reqwest::Client,
+    fs: &str,
+    page: u32,
+) -> Result<serde_json::Value, String> {
+    let query = format!(
+        "pn={}&pz={}&po=1&np=1&fltt=2&invt=2&fid=f62&fs={}&fields=f12,f14,f62",
+        page, SECTOR_FLOW_PAGE_SIZE, fs
+    );
+    let mut last_err = String::new();
+    for scheme in ["http", "https"] {
+        let url = format!("{}://push2.eastmoney.com/api/qt/clist/get?{}", scheme, query);
+        let res = match client
+            .get(&url)
+            .header("Accept", "application/json")
+            .send()
+            .await
+        {
+            Ok(resp) => super::read_json(resp, "东方财富板块资金").await,
+            Err(e) => Err(format!("{} 请求失败: {}", scheme, e)),
+        };
+        match res {
+            Ok(body) if body.pointer("/data/diff").and_then(|d| d.as_array()).is_some() => {
+                return Ok(body)
+            }
+            Ok(_) => last_err = format!("{} 返回空数据", scheme),
+            Err(e) => last_err = format!("{}: {}", scheme, e),
+        }
+    }
+    Err(format!("东方财富板块资金获取失败（{}）", last_err))
+}
+
 /// 获取东财行业/概念板块主力净流入（按归一化名称索引）
 /// 同花顺官方指数资金流不对外，仅作为板块页补充字段；失败由调用方降级为 None。
 pub async fn fetch_sector_fund_flow(
     kind: &str,
 ) -> Result<HashMap<String, SectorFundFlow>, String> {
     let fs = match kind {
-        "industry" => "m:90+t:2+f:!50",
-        "cn_concept" => "m:90+t:3+f:!50",
+        "industry" => "m:90+s:4",
+        "cn_concept" => "m:90+t:3",
         _ => return Ok(HashMap::new()),
     };
     let client = super::build_http_client()?;
     let mut map = HashMap::new();
     let mut page = 1u32;
     loop {
-        let url = format!(
-            "https://push2delay.eastmoney.com/api/qt/clist/get?pn={}&pz=100&po=1&np=1&ut=bd1d9ddb04089700cf9c27f6f7426281&fltt=2&invt=2&fid=f62&fs={}&fields=f12,f14,f62",
-            page, fs
-        );
-        let resp = client
-            .get(&url)
-            .header("Referer", "https://data.eastmoney.com/bkzj/hy.html")
-            .header("Accept", "*/*")
-            .send()
-            .await
-            .map_err(|e| format!("请求东方财富板块资金失败: {}", e))?;
-        let body = super::read_json(resp, "东方财富板块资金").await?;
+        let body = match fetch_sector_fund_page(client, fs, page).await {
+            Ok(b) => b,
+            // 首页失败才算拿不到；后续页失败保留已取到的部分
+            Err(_) if page > 1 => break,
+            Err(e) => return Err(e),
+        };
         let (items, total) = parse_sector_fund_page(&body);
         if items.is_empty() {
             break;
         }
+        let got = items.len() as u64;
         for it in items {
             map.entry(sector_name_key(&it.name)).or_insert(it);
         }
-        let fetched = (page as u64) * 100;
+        let fetched = (page as u64 - 1) * SECTOR_FLOW_PAGE_SIZE + got;
         if total == 0 || fetched >= total || page >= 20 {
             break;
         }
         page += 1;
+        // 东财 clist 对连续请求会直接断开连接，翻页间留出间隔
+        tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
+    }
+    if map.is_empty() {
+        return Err("东方财富板块资金返回为空".to_string());
     }
     Ok(map)
 }
@@ -318,5 +355,6 @@ mod tests {
         assert_eq!(items[1].name, "白酒");
         assert!((items[1].main_net_inflow + 9876543.5).abs() < 1e-6);
         assert_eq!(sector_name_key(" 银行（A股） "), "银行(A股)");
+        assert_eq!(sector_name_key("银行Ⅱ"), "银行");
     }
 }

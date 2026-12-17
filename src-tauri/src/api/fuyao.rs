@@ -1974,7 +1974,8 @@ async fn sector_flow_map(
     kind: &str,
 ) -> Option<HashMap<String, super::eastmoney::SectorFundFlow>> {
     const TTL_MS: i64 = 60_000;
-    if let Some((at, m)) = flow_cache().lock().unwrap().get(kind) {
+    let cached = flow_cache().lock().unwrap().get(kind).cloned();
+    if let Some((at, m)) = &cached {
         if now_ms() - *at < TTL_MS {
             return Some(m.clone());
         }
@@ -1989,7 +1990,8 @@ async fn sector_flow_map(
         }
         Err(e) => {
             eprintln!("[sector] 资金流入跳过({}): {}", kind, e);
-            None
+            // 刷新失败保留上次成功结果
+            cached.map(|(_, m)| m)
         }
     }
 }
