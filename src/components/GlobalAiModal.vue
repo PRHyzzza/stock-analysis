@@ -12,11 +12,11 @@ import AiModelControls from "./ai/AiModelControls.vue";
 const props = defineProps({
   show: { type: Boolean, default: false },
   indices: { type: Array, default: null },
-  /** 问财窗口"AI 分析这批股票"注入请求 { question, total, columns, rows } */
-  screeningRequest: { type: Object, default: null },
+  /** 外部注入请求：问财选股结果 { question, total, columns, rows } / 动量池选股 { prompt } */
+  aiInjectRequest: { type: Object, default: null },
 });
 
-const emit = defineEmits(["close", "screening-consumed", "add-watchlist", "view-stock"]);
+const emit = defineEmits(["close", "ai-inject-consumed", "add-watchlist", "view-stock"]);
 
 const {
   messages,
@@ -142,8 +142,9 @@ function pickScreeningColumns(columns) {
   return picked;
 }
 
-/** 把问财结果表渲染成 markdown 表格（整个列表，≤50 行） */
+/** 把问财结果表渲染成 markdown 表格（整个列表，≤50 行）；动量池等外部请求直接使用自带 prompt */
 function buildScreeningPrompt(req) {
+  if (typeof req.prompt === "string" && req.prompt.trim()) return req.prompt;
   const cols = pickScreeningColumns(req.columns);
   const rows = (req.rows || []).slice(0, 50);
   const header = cols.map((c) => c.name).join(" | ");
@@ -173,35 +174,35 @@ function buildScreeningPrompt(req) {
   );
 }
 
-/** 触发选股结果 AI 解读（成功后才消费请求，失败保留以便 API Key 配置后重试） */
+/** 触发选股结果/外部注入 AI 解读（成功后才消费请求，失败保留以便 API Key 配置后重试） */
 async function analyzeScreening(req) {
   try {
     await injectContextMessage(buildScreeningPrompt(req), {
       indices: props.indices,
     });
-    emit("screening-consumed");
+    emit("ai-inject-consumed");
   } catch (e) {
     if (e.message === "NO_API_KEY") {
       showApiKeyInput.value = true;
     } else {
-      error.value = `选股结果分析失败: ${e.message || e}`;
+      error.value = `AI 分析失败: ${e.message || e}`;
     }
   }
 }
 
-// 打开弹窗或收到新的选股结果注入请求时触发分析
+// 打开弹窗或收到新的外部注入请求时触发分析
 watch(
-  () => [props.show, props.screeningRequest],
+  () => [props.show, props.aiInjectRequest],
   ([show, req]) => {
     if (show && req) analyzeScreening(req);
   }
 );
 
-// API Key 配置完成后（showApiKeyInput 由 true → false），若有未消费的选股结果注入请求则自动重试
+// API Key 配置完成后（showApiKeyInput 由 true → false），若有未消费的注入请求则自动重试
 watch(showApiKeyInput, (v, old) => {
   if (v || !old) return;
-  if (!props.show || !props.screeningRequest) return;
-  analyzeScreening(props.screeningRequest);
+  if (!props.show || !props.aiInjectRequest) return;
+  analyzeScreening(props.aiInjectRequest);
 });
 
 function doSuggestion(text) {

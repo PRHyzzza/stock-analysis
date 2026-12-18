@@ -15,18 +15,24 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use rusqlite::{params, Connection};
 
-use crate::types::{AlertEventInput, DbStats, KlineCodeInfo, KlineItem, StockQuote};
+use crate::types::{
+    AlertEventInput, DbStats, KlineCodeInfo, KlineItem, MomentumPoolInput, MomentumPoolRow,
+    StockQuote,
+};
 
 const DB_FILENAME: &str = "stock-analysis.db";
 /// v2：为各表的 ts 列补索引（prune 的 `DELETE ... WHERE ts < ?` 走全表扫描）
 /// v3：删除 signal_event（「历史信号胜率」面板移除后该表已无读取方）
 /// v4：删除 watchlist_change（只写无读，已无任何展示方）
 /// v5：删除只写无读的 money_flow；quote_snapshot 收敛为 stock_name（代码→名称）
-const SCHEMA_VERSION: i64 = 5;
+/// v6：新增多周期动量池快照表 momentum_pool（保留最近 50 个快照日）
+const SCHEMA_VERSION: i64 = 6;
 /// 同一只股票的名称最小写入间隔（秒）
 const NAME_MIN_INTERVAL_SECS: i64 = 60;
 /// 事件类表（提醒）保留天数
 const EVENT_RETENTION_DAYS: i64 = 180;
+/// 动量池快照保留的快照日数量（按 date 去重后的最近 N 天）
+const MOMENTUM_RETENTION_DAYS: i64 = 50;
 
 static DB: OnceLock<Mutex<Connection>> = OnceLock::new();
 static DB_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -145,6 +151,16 @@ fn migrate(conn: &Connection) -> rusqlite::Result<()> {
         DROP TABLE IF EXISTS watchlist_change;
         -- v5：money_flow 只写无读，直接删除
         DROP TABLE IF EXISTS money_flow;
+
+        -- v6：多周期动量池每日快照
+        CREATE TABLE IF NOT EXISTS momentum_pool (
+            date TEXT NOT NULL,
+            code TEXT NOT NULL,
+            name TEXT NOT NULL DEFAULT '',
+            industry TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (date, code)
+        );
+        CREATE INDEX IF NOT EXISTS idx_momentum_pool_code ON momentum_pool(code, date);
         "#,
     )?;
 
@@ -178,6 +194,20 @@ fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<
 fn prune(conn: &Connection) -> rusqlite::Result<()> {
     let event_cutoff = now_secs() - EVENT_RETENTION_DAYS * 86400;
     conn.execute("DELETE FROM alert_event WHERE ts < ?1", params![event_cutoff])?;
+    prune_momentum_pool(conn)?;
+    Ok(())
+}
+
+/// 只保留最近的 MOMENTUM_RETENTION_DAYS 个快照日（按去重后的 date 计）
+fn prune_momentum_pool(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute(
+        "DELETE FROM momentum_pool WHERE date NOT IN (
+             SELECT date FROM (
+                 SELECT DISTINCT date FROM momentum_pool ORDER BY date DESC LIMIT ?1
+             )
+         )",
+        params![MOMENTUM_RETENTION_DAYS],
+    )?;
     Ok(())
 }
 
@@ -359,6 +389,54 @@ pub fn record_alert_events(events: &[AlertEventInput]) -> Result<usize, String> 
     })
 }
 
+/// 落多周期动量池某日快照（同一天覆盖写入），并裁剪到最近 50 个快照日
+pub fn save_momentum_snapshot(date: &str, items: &[MomentumPoolInput]) -> Result<usize, String> {
+    if !is_iso_date(date) {
+        return Err("快照日期格式无效（需 YYYY-MM-DD）".to_string());
+    }
+    fallible("保存动量池快照", |conn| {
+        save_momentum_snapshot_on(conn, date, items)
+    })
+}
+
+fn is_iso_date(s: &str) -> bool {
+    let b = s.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, ch)| i == 4 || i == 7 || ch.is_ascii_digit())
+}
+
+fn save_momentum_snapshot_on(
+    conn: &Connection,
+    date: &str,
+    items: &[MomentumPoolInput],
+) -> rusqlite::Result<usize> {
+    let tx = conn.unchecked_transaction()?;
+    let mut inserted = 0usize;
+    {
+        let mut del = tx.prepare("DELETE FROM momentum_pool WHERE date = ?1")?;
+        del.execute(params![date])?;
+        let mut ins = tx.prepare(
+            "INSERT OR REPLACE INTO momentum_pool (date, code, name, industry)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for item in items {
+            let code = item.code.trim();
+            if code.is_empty() {
+                continue;
+            }
+            ins.execute(params![date, code, item.name, item.industry])?;
+            inserted += 1;
+        }
+    }
+    prune_momentum_pool(&tx)?;
+    tx.commit()?;
+    Ok(inserted)
+}
+
 // ---------------------------------------------------------------- 查询
 
 /// 读取本地 K 线（按日期升序，最多 limit 根，取最近 limit 根）
@@ -459,6 +537,26 @@ pub fn stats() -> Result<DbStats, String> {
         out.size_bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     }
     Ok(out)
+}
+
+/// 读取多周期动量池全部快照（最多 50 个快照日，按 date、code 升序）
+pub fn momentum_history() -> Result<Vec<MomentumPoolRow>, String> {
+    fallible("读取动量池历史", momentum_history_on)
+}
+
+fn momentum_history_on(conn: &Connection) -> rusqlite::Result<Vec<MomentumPoolRow>> {
+    let mut stmt = conn.prepare(
+        "SELECT date, code, name, industry FROM momentum_pool ORDER BY date ASC, code ASC",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok(MomentumPoolRow {
+            date: row.get(0)?,
+            code: row.get(1)?,
+            name: row.get(2)?,
+            industry: row.get(3)?,
+        })
+    })?;
+    rows.collect()
 }
 
 #[cfg(test)]
@@ -653,5 +751,71 @@ mod tests {
         assert_eq!(got[1].name, "贵州茅台", "应带出 stock_name 里的名称");
 
         assert!(kline_codes_on(&conn, "day", 4).expect("读取失败").is_empty());
+    }
+
+    #[test]
+    fn migrate_creates_momentum_pool() {
+        let conn = mem_conn();
+        let count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'momentum_pool'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("查询表失败");
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn save_momentum_snapshot_replaces_same_date() {
+        let conn = mem_conn();
+        let item = |code: &str, name: &str, industry: &str| MomentumPoolInput {
+            code: code.to_string(),
+            name: name.to_string(),
+            industry: industry.to_string(),
+        };
+        save_momentum_snapshot_on(
+            &conn,
+            "2026-12-17",
+            &[item("600519", "贵州茅台", "食品饮料"), item("000001", "平安银行", "银行")],
+        )
+        .expect("写入失败");
+        save_momentum_snapshot_on(&conn, "2026-12-17", &[item("600519", "贵州茅台", "食品饮料")])
+            .expect("覆盖写入失败");
+        let rows = momentum_history_on(&conn).expect("读取失败");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].code, "600519");
+        assert_eq!(rows[0].industry, "食品饮料");
+    }
+
+    #[test]
+    fn save_momentum_snapshot_prunes_to_latest_50_dates() {
+        let conn = mem_conn();
+        let item = MomentumPoolInput {
+            code: "600519".to_string(),
+            name: "贵州茅台".to_string(),
+            industry: "食品饮料".to_string(),
+        };
+        let dates: Vec<String> = (1..=31)
+            .map(|d| format!("2026-01-{d:02}"))
+            .chain((1..=21).map(|d| format!("2026-02-{d:02}")))
+            .collect();
+        assert_eq!(dates.len(), 52);
+        for date in &dates {
+            save_momentum_snapshot_on(&conn, date, std::slice::from_ref(&item)).expect("写入失败");
+        }
+        let rows = momentum_history_on(&conn).expect("读取失败");
+        let kept_dates: Vec<String> = rows.into_iter().map(|r| r.date).collect();
+        assert_eq!(kept_dates.len(), 50);
+        assert_eq!(kept_dates.first().map(String::as_str), Some("2026-01-03"));
+        assert_eq!(kept_dates.last().map(String::as_str), Some("2026-02-21"));
+    }
+
+    #[test]
+    fn is_iso_date_rejects_bad_dates() {
+        assert!(is_iso_date("2026-12-17"));
+        assert!(!is_iso_date("2026-1-7"));
+        assert!(!is_iso_date("20261217"));
+        assert!(!is_iso_date(""));
     }
 }

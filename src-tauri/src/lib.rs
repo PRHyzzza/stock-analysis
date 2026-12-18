@@ -128,6 +128,8 @@ pub fn run() {
             commands::get_kline_history,
             commands::get_kline_codes,
             commands::get_db_stats,
+            commands::save_momentum_snapshot,
+            commands::get_momentum_history,
             commands::sync_market_dump,
             commands::get_anomaly_analysis,
             commands::get_dragon_tiger_list,

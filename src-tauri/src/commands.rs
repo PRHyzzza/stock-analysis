@@ -10,9 +10,10 @@ use crate::types::{
     AbnormalMonitorItem, AlertEventInput, AnomalyItem, AuctionItem, AuctionOpportunity,
     DbStats, DividendEvent, DragonTigerData, FinancialIndicators,
     HotListData, HotRankItem, HotRankPoint, IntradayData, KlineCodeInfo, KlineItem, LimitUpLadder,
-    MarketDumpProgress, MarketDumpSummary, MarketIndex, MarketSentiment, MoneyFlow,
-    MoneyFlowHistoryItem, NewsItem, NoticeDetail, NoticeItem, SearchResult, SectorBoardItem,
-    SectorConstituent, StockQuote, StockSectors, UpdateInfo, ValuationItem,
+    MarketDumpProgress, MarketDumpSummary, MarketIndex, MarketSentiment, MomentumPoolInput,
+    MomentumPoolRow, MoneyFlow, MoneyFlowHistoryItem, NewsItem, NoticeDetail, NoticeItem,
+    SearchResult, SectorBoardItem, SectorConstituent, StockQuote, StockSectors, UpdateInfo,
+    ValuationItem,
 };
 use std::fs;
 use tauri::{Emitter, Manager};
@@ -498,6 +499,24 @@ pub async fn get_kline_codes(
 #[tauri::command]
 pub async fn get_db_stats() -> Result<DbStats, String> {
     blocking("读取库概况", db::stats).await
+}
+
+/// 保存多周期动量池某日快照（同一天覆盖，自动裁剪到最近 50 个快照日）
+#[tauri::command]
+pub async fn save_momentum_snapshot(
+    date: String,
+    items: Vec<MomentumPoolInput>,
+) -> Result<usize, String> {
+    blocking("保存动量池快照", move || {
+        db::save_momentum_snapshot(&date, &items)
+    })
+    .await
+}
+
+/// 读取多周期动量池历史快照（最多 50 个快照日）
+#[tauri::command]
+pub async fn get_momentum_history() -> Result<Vec<MomentumPoolRow>, String> {
+    blocking("读取动量池历史", db::momentum_history).await
 }
 
 /// 同步同花顺全市场日 K dump（约 180MB），前复权后写入本地历史库

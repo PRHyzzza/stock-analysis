@@ -20,7 +20,7 @@ defineProps({
   refreshing: { type: Boolean, default: false },
 });
 
-defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-ichimoku-screener", "open-sentiment", "open-sector"]);
+defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open-ichimoku-screener", "open-sentiment", "open-sector", "open-momentum"]);
 </script>
 
 <template>
@@ -67,6 +67,13 @@ defineEmits(["refresh", "open-settings", "open-global-ai", "open-iwencai", "open
             <path d="M4.5 6.5h4M6.5 4.5v4" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/>
           </svg>
           <span class="label">选股</span>
+        </button>
+        <button class="tool-btn" aria-label="多周期动量" title="多周期动量池（250/120/50日涨幅前10%）" @click="$emit('open-momentum')">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M2 12.5L6 8l2.5 2 4.5-5.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M10.5 4.5H13V7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span class="label">动量</span>
         </button>
         <button class="tool-btn" aria-label="一目选股" title="一目均衡表三役好転选股" @click="$emit('open-ichimoku-screener')">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">

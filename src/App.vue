@@ -18,6 +18,7 @@ import MarketSentimentModal from "./components/MarketSentimentModal.vue";
 import SectorModal from "./components/SectorModal.vue";
 import SettingsModal from "./components/SettingsModal.vue";
 import IwencaiModal from "./components/IwencaiModal.vue";
+import MomentumPoolModal from "./components/MomentumPoolModal.vue";
 import { useWatchlist } from "./composables/useWatchlist";
 import { useQuoteLoader } from "./composables/useQuoteLoader";
 import { useKlineData } from "./composables/useKlineData";
@@ -122,8 +123,8 @@ const showGlobalAiModal = ref(false);
 function openGlobalAiModal() { showGlobalAiModal.value = true; }
 function closeGlobalAiModal() { showGlobalAiModal.value = false; }
 
-// 问财弹窗"AI 分析这批股票"注入请求（{ question, total, columns, rows }）
-const screeningRequest = ref(null);
+// 外部 AI 注入请求：问财选股结果 { question, total, columns, rows } / 动量池选股 { prompt }
+const aiInjectRequest = ref(null);
 
 // ---- 问财选股弹窗 ----
 const showIwencaiModal = ref(false);
@@ -145,7 +146,15 @@ function handleIwencaiAddWatchlist(p) {
 /** 问财弹窗「AI 分析这批股票」→ 打开全局 AI 并注入选股结果解读 */
 function handleIwencaiAiAnalyze(payload) {
   if (payload?.question && payload?.rows?.length) {
-    screeningRequest.value = payload;
+    aiInjectRequest.value = payload;
+    openGlobalAiModal();
+  }
+}
+
+/** 动量池「AI 选5只」→ 打开全局 AI 并注入当前候选池数据 */
+function handleMomentumAiAnalyze(payload) {
+  if (payload?.prompt) {
+    aiInjectRequest.value = payload;
     openGlobalAiModal();
   }
 }
@@ -183,6 +192,14 @@ function closeBacktestModal() { showBacktestModal.value = false; }
 const showSentimentModal = ref(false);
 function openSentimentModal() { showSentimentModal.value = true; }
 function closeSentimentModal() { showSentimentModal.value = false; }
+
+const showMomentumModal = ref(false);
+function openMomentumModal() { showMomentumModal.value = true; }
+function closeMomentumModal() { showMomentumModal.value = false; }
+function handleMomentumSelect(stock) {
+  selectIwencaiStock(stock);
+  closeMomentumModal();
+}
 
 const showSectorModal = ref(false);
 const sectorFocusStock = ref(null);
@@ -348,6 +365,7 @@ function onKeydown(e) {
     closeSettingsModal();
     closeSentimentModal();
     closeSectorModal();
+    closeMomentumModal();
   }
 }
 
@@ -587,6 +605,7 @@ onUnmounted(() => {
       @open-ichimoku-screener="openIchimokuScreener"
       @open-sentiment="openSentimentModal"
       @open-sector="openSectorModal"
+      @open-momentum="openMomentumModal"
     />
 
     <!-- 主体区域: 左-列表 | 右-详情 -->
@@ -686,9 +705,9 @@ onUnmounted(() => {
     <GlobalAiModal
       :show="showGlobalAiModal"
       :indices="indices"
-      :screening-request="screeningRequest"
+      :ai-inject-request="aiInjectRequest"
       @close="closeGlobalAiModal"
-      @screening-consumed="screeningRequest = null"
+      @ai-inject-consumed="aiInjectRequest = null"
       @add-watchlist="handleAiAddWatchlist"
       @view-stock="handleAiViewStock"
     />
@@ -714,6 +733,14 @@ onUnmounted(() => {
     <MarketSentimentModal
       :show="showSentimentModal"
       @close="closeSentimentModal"
+    />
+
+    <!-- 多周期动量池弹窗 -->
+    <MomentumPoolModal
+      :show="showMomentumModal"
+      @close="closeMomentumModal"
+      @select-stock="handleMomentumSelect"
+      @ai-analyze="handleMomentumAiAnalyze"
     />
 
     <!-- 板块行情弹窗 -->

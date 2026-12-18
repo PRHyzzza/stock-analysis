@@ -91,6 +91,11 @@ export function isVCredentialError(msg) {
   return isRateLimited(msg) || msg.includes("验证凭证");
 }
 
+/** 清空会话查询缓存（需要强制拉取最新结果时调用） */
+export function clearIwencaiCache() {
+  queryCache.clear();
+}
+
 /** 归一化查询语句（去空白、小写），用于缓存键 */
 function normalizeQuestion(q) {
   return String(q || "").replace(/\s+/g, "").toLowerCase();

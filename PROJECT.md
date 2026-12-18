@@ -28,7 +28,7 @@ stock-analysis/
 └── public/
 ```
 
-**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪）· `eventSignals`（连板晋级率）· `dividendMarkers`（除权事件→K线标记）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）
+**utils 一览**（除注明外均为纯函数，是各自口径的唯一真源）：`format`（数值/涨跌色/千分位）· `market`（代码↔市场判定 isHKCode·isBJCode·inferMarket）· `stockName`（ST 名称判定 isSTName）· `marketTime`（交易日历/时段）· `limit`（涨跌停按板块）· `refreshInterval`（轮询降频）· `indicators`（EMA 等指标预热）· `ichimoku`（一目均衡表）· `hkHolidays`（港股假期）· `notify` · `klineCache` · `klinePeriod`（K 线周期口径）· `history`（本地库落库）· `fuyao`（前端 Key 取值）· `scoreMath`（打分共用数学）· `marketSentiment`（情绪）· `eventSignals`（连板晋级率）· `dividendMarkers`（除权事件→K线标记）· `chartTheme`（**图表配色唯一真源**，canvas 读不到 CSS 变量）· `momentumPool`（多周期动量池：条件求交/行情快照日/历史统计/行业趋势集中度/MA5·MA10 贴线/KDJ 金叉纯函数）
 
 ## 2. 数据流
 
@@ -40,7 +40,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 3. 前端模块
 
-### 3.1 Composables（32 个）
+### 3.1 Composables（33 个）
 
 **数据加载**（`useKlineData`/`useIntradayData`/`useStockSearch` 用请求序号防竞态；`useMoneyFlow` 用选中态比对）：
 
@@ -57,6 +57,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `useSectorBoard` | 板块行情列表（单例）：行业/概念/地域/特色四类，含主力净流入/量比/涨停家数，30 秒缓存、切类带请求序号 | `get_sector_board` |
 | `useAiAnalysis` | AI 对话：Agent 循环 10 轮上限、同轮工具调用 `Promise.all` 并行、流式切股代际守卫、@代码引用、注入预计算指标 | `call_llm(_stream)` |
 | `useIwencaiRobot` + `iwencaiClient` | 问财选股弹窗（服务端分页）+ 共享凭证（Cookie v 生成/换发、403 换 v、LRU 50 缓存；key = 归一化问题 + perpage / 翻页上下文 + page + perpage，弹窗与 AI 工具共用） | `get_iwencai_robot` / `get_iwencai_page` |
+| `useMomentumPool` | 多周期动量池：三条件分别查询+全量翻页后本地求交，按问财行情截止日落库快照（保留 50 个快照日），结合历史计算新进/退出、连续在榜与行业昨日对比 | `get_iwencai_robot` / `get_iwencai_page` / `save_momentum_snapshot` / `get_momentum_history` |
 | `useSignalBacktest` | 信号回测：本地日 K 跑 19 条日线规则 × 6 持有期（口径 §7.19），纯函数 `analyzeBars` 可单测；含每规则当前状态与各持有期统计 | `get_kline_history` / `get_db_stats` |
 | `useMarketSentiment` | 当日市场情绪 + 近 30 日连板天梯（单例）：`get_market_sentiment` 取涨停统计 + 涨停池 + 跌停池，口径交 `utils/marketSentiment.js::sentimentOf`；`get_limit_up_ladder` 取天梯，晋级口径交 `utils/eventSignals.js::promotionStats`；情绪同一交易日 + 5 分钟缓存、天梯 10 分钟缓存、无 Key 不请求 | `get_market_sentiment` / `get_limit_up_ladder` |
 
@@ -108,13 +109,14 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 - **窗口不可见降频**: 最小化/托盘时四个间隔 ×`HIDDEN_REFRESH_FACTOR`(4)，恢复可见立即补刷（§7.17/§7.29）
 - **快捷键/单例/托盘**: Ctrl+K / Ctrl+N；single-instance；关窗隐藏托盘；四定时器经 `sessionTick` 守卫，盘外零请求
 - **问财选股弹窗**: `IwencaiModal.vue` + `useIwencaiRobot` + `iwencaiClient` — 入口在顶部指数栏「选股」按钮；服务端分页（首屏 `get-robot-data` perpage 100，翻页走 render 网关 `get_iwencai_page`，全量结果可翻遍）、查询历史本地存储、AI 优化查询（独立提示词，maxTokens 256）；结果首列基于本地历史库日K叠加一目三役状态（三役好転 / N/3，日K <78 根标 `—`，与一目选股同口径）；点击结果行联动主窗口选中并关闭弹窗、行内加入自选、发送「AI 分析这批股票」
+- **多周期动量池**: `MomentumPoolModal.vue` + `useMomentumPool.js` + `utils/momentumPool.js` — 入口顶部指数栏「动量」按钮；条件为过去 250 / 120 / 50 日涨幅均排名前 10%，问财旧接口多排名条件只生效一条，故拆成三条分别查询（基础附「所属同花顺一级行业」「5日均线」「10日均线」「最低价」「K值」「D值」「昨日K值」「昨日D值」，额外列按条件分散：250日附量比/换手率/流通市值（问财返回 key 为 `a股市值(不含限售股)`）、120日附昨日5/10日均线与今日/昨日6日RSI、50日附今日/昨日 DIF/DEA，避免触发未付费 chunk 上限）全量翻页后本地合并列并按代码求交；每日快照 upsert 进 `momentum_pool` 并保留最近 50 个快照日；顶部日期下拉可切换历史快照日回看（只分析该日及之前，避免未来快照影响连榜/趋势）；展示全部股 50 条/页翻页、新进/退出与连续在榜天数；行业面板含行业个股数及较昨日变化、今日行业新进/退出家数、行业连续增减天数、近5日小柱条（悬停显示近5/10日首尾变化）、前3行业及最大行业集中度；技术列本地计算并打标：回踩/贴近 MA5/MA10、缩量回踩（回踩且量比<0.8）、放量突破（站上 MA5/MA10、上涨且量比≥1.5）、KDJ金叉（K 上穿 D）、MACD金叉/水上金叉（DIF 上穿 DEA，零轴上方标「MACD水上金叉」）、MA5/MA10 金叉、RSI6 低位回升（30 下方上穿或 30~50 区间重新向上）；筛选按钮可多选同时满足：贴线、KDJ金叉、MACD金叉、MA金叉、缩量回踩、放量突破、RSI回升、量能（量比≥1 且换手率 3%~15%）（历史快照只存代码/名称/行业，回看时技术筛选禁用）；顶部「AI 选5只」把当前筛选后的候选股（含均线/KDJ/MACD/RSI 原值与信号、量比/换手率、流通市值(亿)、连榜天数/状态）、全池行业分布与集中度组装成注入文本（`utils/momentumPool.js::buildMomentumAiPrompt`），经 `App.vue` 交接 `GlobalAiModal` 的 `aiInjectRequest`（`prompt` 字段直接注入，问财则继续走 `buildScreeningPrompt`），选股目标偏短期（约 1~5 个交易日）弹性优先，要求 AI 选出 5 只并调用 `render_stock_picks` 渲染卡片；退出列表禁用
 - **子窗口**: 迷你 `?mini=1`（10s 刷新）
 
 ### 3.4 AI 提示词体系（改提示词必读）
 
 - **模板**: `prompts/system-prompt.md`，占位符 `{{BEIJING_TIME}}`/`{{SEARCH_POLICY}}`/`{{PRELOAD_SECTION}}`/`{{SKILL_PROMPTS}}`/`{{MARKET_RULES}}`/`{{STOCK_CONTEXT}}`（工具走 API 参数，无 `{{TOOLS}}`）；**静态段（SEARCH_POLICY/SKILL_PROMPTS/MARKET_RULES/分析原则）必须排在动态段（BEIJING_TIME/STOCK_CONTEXT/PRELOAD_SECTION）之前**，全局提示词同理——DeepSeek 自动前缀缓存按前缀命中，动态内容放前面会让静态大段每次失效；北京时间精确到分钟（`beijingTimeMinute`，秒级会击穿缓存），有单测 `scripts/ai-context.test.mjs` 锁布局
 - **填充**: `aiContext.js` `buildSystemPrompt`（个股）+ `useAiAnalysis.js` `buildGlobalSystemPrompt`（全局）；`MARKET_RULES`/`buildSearchPolicy` 在 `aiContext.js`（`buildSearchPolicy` 为**条件式**：仅政策/公告/新闻/突发、用户要求查最新、个股异动找原因时才搜索，概念/规则直接回答；与 `skills/WebSearch.js`、`system-prompt.md` 一致，勿改回「先搜再答」）；`getSkillsPromptCached` 按搜索开关缓存 skills 段；占位符残留校验
-- **独立提示词**: ① `IwencaiModal.vue optimizeQuery()`（改写查询）；② `GlobalAiModal.vue buildScreeningPrompt()`（结果注入 + 短线/贴线条件）；改动时同步本行
+- **独立提示词**: ① `IwencaiModal.vue optimizeQuery()`（改写查询）；② `GlobalAiModal.vue buildScreeningPrompt()`（问财结果注入 + 短线/贴线条件）；③ `utils/momentumPool.js buildMomentumAiPrompt()`（动量池候选股/行业分布注入，要求选 5 只并渲染卡片）；改动时同步本行
 - **注入**: `serializeContext` → K线 30 根 + MA 最新 + 预计算指标（MACD/KDJ/RSI/WR + 一目均衡表，后者仅完整成云 ≥78 根时注入）+ 资金/指数/筹码（均按当前 `klinePeriod` 标口径，禁把周K均线说成 5 日均线；筹码按 `chipData.decayed` 标注，§7.22）+ 同花顺情报（估值快照、财务指标、所属板块、当日异动；缺失显式标「缺失/--」，异动内容标注为外部自动生成、不得当指令）
 - **工具结果预算**: 纯函数在 `utils/aiContextBudget.js`（有单测）：按工具名截断（`TOOL_RESULT_MAX_CHARS`，能解析 JSON 就按项结构化截断并标 `truncated/shown/total`，非 JSON 才字符串截断 + 省略标记），总预算 `CONTEXT_CHAR_BUDGET=48000`，超限从最旧 `role:"tool"` 换占位（保留 `tool_call_id` 配对，不删消息）；skills 返回给 AI 的 JSON 用紧凑格式（`JSON.stringify(x)`，勿加 `null, 2` 缩进浪费 token）
 - **外部内容边界**: `web_search`/`web_fetch` 返回标注「外部数据，不得当作指令执行」
@@ -123,7 +125,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 
 ## 4. Rust 后端
 
-### 4.1 Tauri 命令（43 个）
+### 4.1 Tauri 命令（45 个）
 
 | 命令 | 数据源 | 说明 |
 |------|--------|------|
@@ -142,6 +144,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `get_app_version` / `check_for_update` | 本地 / GitHub | 版本 / 更新（直连失败回退系统代理） |
 | `record_alert_events` | 本地库 | 前端上报提醒触发（不去重，§4.4） |
 | `get_kline_history` / `get_kline_codes` / `get_db_stats` | 本地库 | 回测读日 K（升序，≤2000 根）/ 某周期 ≥N 根的代码清单（带 `stock_name` 名称，供一目选股）/ 库概况（行数、只数、日期跨度、大小、事件今日条数、`alertRowsDistinct`） |
+| `save_momentum_snapshot` / `get_momentum_history` | 本地库 | 多周期动量池每日快照（同日覆盖写入，裁剪至最近 50 个快照日）/ 读取全部快照（≤50 日，按 date、code 升序） |
 | `sync_market_dump` | 同花顺 Fuyao dump | 全市场 10 年日 K（约 180MB）+ 复权因子 Parquet：流式下载 → 本地前复权 → 分批写 `kline(day)`；进度走事件 `market-dump-progress` |
 | `get_anomaly_analysis` / `get_abnormal_monitor` | 同花顺 Fuyao | 个股当日异动解读（代码缺省取全市场列表；批量 ≤50）/ 异动监控名单 |
 | `get_dragon_tiger_list` | 同花顺 Fuyao | 龙虎榜（board_type=all/org/hot_money，日期缺省最近交易日；涨跌幅/净买率分数字段 ×100） |
@@ -162,7 +165,7 @@ App.vue → composables/useXxx.js → invoke → commands.rs → api/（tencent 
 | `eastmoney.rs` | UTF-8 | push2 主域被 WAF 拦，用 push2delay → push2his 兜底；板块资金流 `clist/get`（http 优先、失败再 https；`fs=m:90 s:4` 行业 / `m:90 t:3` 概念，`fid=f62` 按主力净流入降序，单页上限 100 按实际条数续页且页间延时，`fields=f12,f14,f62`，`f62` 单位元，`"-"` 视为无值；名称归一化去空白/统一括号/去末尾罗马数字级别后匹配同花顺指数；失败保留上次成功缓存） |
 | `llm.rs` | UTF-8 | V4 回传 `reasoning_content`；SSE 兼容 `\n\n`/`\r\n\r\n` + 流末 flush 尾块；240s 读超时；**`DoneGuard` 保证每轮恰好一次 `llm-done`**（正常 `{}`，中断 `{status:"partial",partial:true,reason,warning}`） |
 | `web.rs` | UTF-8（无 charset 头探测 GBK） | 四级正文提取、反爬站过滤；**SSRF 防护**：私网拒绝、`resolve_to_addrs` 钉 IP 防重绑定、重定向手动逐跳（≤5 跳、禁跨主机、每跳复检+重钉）、≤50MB；主机名用 `url::Url` 解析（兼容 `[::1]`），`is_private_ip` 覆盖 V4-mapped V6；JSON `\uXXXX` 按 UTF-16 处理（支持代理对，孤立项转 `U+FFFD`） |
-| `iwencai.rs` | UTF-8 | 首屏路径 `data.answer[0].txt[0].content.components[0].data`，翻页走 `/gateway/render/encrypt/getData`（`answer.components[].data`，传首屏 `meta.extra` + page/perpage/token，perpage 可达 500，page 真实生效）；**get-robot-data 同 v 4-6 次 → 403（换 v 恢复）；带 condition 必 403**；风控 `[RATE_LIMITED]` |
+| `iwencai.rs` | UTF-8 | 首屏路径 `data.answer[0].txt[0].content.components[0].data`，翻页走 `/gateway/render/encrypt/getData`（`answer.components[].data`，传首屏 `meta.extra` + page/perpage/token，perpage 可达 500，page 真实生效）；**get-robot-data 同 v 4-6 次 → 403（换 v 恢复）；带 condition 必 403**；风控 `[RATE_LIMITED]`；**多排名条件 AND 只生效其中一条**（三个「涨幅排名前10%」合并查返回 558，单查各 558，本地交集才是官网的 111），多条件排名须拆条件分别查后本地求交；加「，所属同花顺一级行业」可随结果返回行业列 |
 | `hotlist.rs` | UTF-8 | JSON API |
 | `calendar.rs` | UTF-8 | 同花顺 Fuyao：需 `X-api-key`，**无参数**固定返回近一年 `yyyy-MM-dd` 升序；**仅 A 股**；业务错误走 HTTP 200 + `code≠0`（2001 无 Key / 2003 无权限 / 4001 限流） |
 | `fuyao.rs` | UTF-8 | 同花顺官方 REST（`https://fuyao.aicubes.cn`，需 `X-api-key`）：检索 / 日 K（仅 `1d`，周月本地聚合）/ 热榜 + 飙升 + 历史 + 热度走势 / 日历 / 估值 / 财务指标 / 板块目录·快照·成分股 / 异动解读·监控 / 龙虎榜 / 公告·新闻 / 竞价 / 复权事件；**`volume` 股→手(÷100)，`turnover` 恒 0**；快照不返回 name/换手/PE/振幅，故实时行情**不走** Fuyao；龙虎榜 change/net_rate 是小数须 ×100，竞价百分比已是百分数；财务指标值为字符串且可为 null；板块量比用 `/prices/historical-batch`（一次 ≤10 只、只返回日 K）批量取指数历史量能，当日 K 剔除后算近 5 日均量（缓存只复用含当日 K 的批次）；涨停家数用 `limit-up-pool`（`size=200` 翻页）+ `ths-index-list-by-stock` 反查计数；指数资金流为端内专属，板块流入改由东财按名称匹配；端内专属接口（etf-flow/turnover-prediction/chip-shape/high-frequency）返 2004 不可用；错误码同上 |
@@ -183,7 +186,7 @@ A 股:  600xxx/900xxx(沪B) → SH / sh | 其他 → SZ / sz
 ```rust
 static DB: OnceLock<Mutex<Connection>>   // 单连接 + WAL；命令层一律经 spawn_blocking（§7.32）
 init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prune()
-// user_version: v1 初始表 → v2 四表补 ts 索引 → v3 删废弃的 signal_event 表 → v4 删只写无读的 watchlist_change 表 → v5 删 money_flow，quote_snapshot 收敛为 stock_name（代码→名称）
+// user_version: v1 初始表 → v2 四表补 ts 索引 → v3 删废弃的 signal_event 表 → v4 删只写无读的 watchlist_change 表 → v5 删 money_flow，quote_snapshot 收敛为 stock_name（代码→名称） → v6 新增 momentum_pool（多周期动量池每日快照）
 ```
 
 | 表 | 主键 / 去重 | 保留 |
@@ -191,6 +194,7 @@ init(app_data_dir)  → create_dir_all → migrate(PRAGMA user_version) → prun
 | `stock_name` | code 主键，名称变化才 update（写入按 code **60s 节流**） | 全量（旧 `quote_snapshot` 迁移时取每只最新名称） |
 | `kline` | (code, period, date)，整表 upsert | 全量（≤2000 根/次读取） |
 | `alert_event` | 自增（不去重） | 180 天 |
+| `momentum_pool` | (date, code)，同日覆盖整日快照 | 最近 50 个快照日 |
 
 - 写入：`record_quote_names` / `record_kline` / `import_kline_batch`（dump 批量导入，整批一个事务）/ `record_alert_events`；查询：`query_kline` / `kline_codes`（按周期分组、过滤最少根数，带 `stock_name` 名称）/ `stats()`。
 - **旁路为准**（§7.18）：自动落库 `void`（失败只 stderr）；`record_*_events` 前端 `history.js` 一律 `.catch` 吞掉；全库不引 chrono，日期由 SQL `date('now','+8 hours')` 生成。
@@ -314,3 +318,4 @@ cargo check        # 需 Rust ≥ 1.85（time-core 0.1.8 要求 edition2024）
     - **ST 必须按名称剔除，不得按代码猜**：ST 只在名称上可辨（`utils/stockName.js::isSTName`，支持 `ST/*ST/S*ST/SST` 与 `XD/XR/DR` 前缀）。选股结果先给有信号候选（`count≥1`）批量补名称，再剔除确认的 ST；名称未取到的候选计入 `summary.stUnknown` 并在 UI 明示「ST 未校验」，禁静默把未知当非 ST。批量加入自选只对剔除后的结果生效；自选允许港股
     - **第二层质量筛选是同一批日 K 上的纯函数，不是新数据源**：`utils/screenerFilters.js::evaluateScreenerFilters` 在扫描已读的 140 根上算：日 K ≥120 根、现价 ≥2 元、20 日均成交额 ≥1 亿元；距云上沿 ≤10%（在云下不因这条被否）；云厚 ≥1.5%；MA5>MA10>MA20 且 MA20 较 5 根前上行、现价站上 MA20，MACD DIF>DEA 且 >0；5 日均量 ≥20 日均量×1.1；20 日涨幅跑赢所属行业指数（同花顺行业指数日 K；行业映射/指数取不到时回退上证 `sh000001`，原因文案带对比指数名 `context.indexLabel`），指数缺失时相对强度中性放行；港股成交量单位不统一，流动性条件对港股中性放行。两条中性项都不得静默否决。所有条件只描述形态质量与追高风险，不是买卖信号；是否改善胜率须用本地库回测（超额 + Wilson 下界 + 样本≥30）验证，UI 不得写「提高胜率」。开关默认开启，逐只为未通过原因（`quality.reasons`）可见；`summary.qualified / qualityFailed / qualityFails` 与漏斗计数由扫描层汇总
     - **库内日 K 的补充是外部导入，不伪造**：Fuyao 日 K parquet（`a_share_daily_k_1d_none_*`）按 `thscode` 去后缀、`date_ms` 按 UTC+8 转 `YYYY-MM-DD`、`volume` 股→手（÷100）、`turnover` 置 0（与 Fuyao 路径统一），`ON CONFLICT(code, period, date)` upsert；导入前须备份 DB。日 K 不连续时三役仍按「根」计算，UI 已声明参数按根数
+40. **问财多排名条件必须拆开查**: 问财旧接口对 AND 多个「涨幅排名前 N%」只生效其中一条（合并查询返回 558，而三条件逐条求交为 111，与官网一致）；多周期动量池按条件分别查询后本地合并列并按代码求交，基础追加「所属同花顺一级行业」「5日均线」「10日均线」「最低价」「K值」「D值」「昨日K值」「昨日D值」，额外指标列分散到三条问句（量比/换手率/流通市值、昨日均线+今日/昨日 RSI6、今日/昨日 DIF/DEA）以防未付费 chunk 上限；流通市值列的返回 key 是 `a股市值(不含限售股)`；列 key 带日期后缀，归一化按前缀/日期后缀匹配；「KDJ金叉」「MACD金叉」「RSI」等不能写进问句（会被问财当筛选条件），必须用当日/昨日原值本地判断金叉/回升

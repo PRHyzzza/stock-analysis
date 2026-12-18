@@ -542,3 +542,23 @@ pub struct DividendEvent {
     pub allotment_ratio: f64,
     pub allotment_price: f64,
 }
+
+/// 多周期动量池快照条目（写入）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct MomentumPoolInput {
+    pub code: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub industry: String,
+}
+
+/// 多周期动量池历史行（读取）
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct MomentumPoolRow {
+    pub date: String,
+    pub code: String,
+    pub name: String,
+    pub industry: String,
+}
